@@ -1,0 +1,1728 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>レンガ割り場</title>
+<meta name="claude:search" content="打放しコンクリートの壁の前で、赤レンガ、空洞ブロック、素焼きの植木鉢、いぶし瓦、ビール瓶、染付の皿を投げて割る3D物理ゲーム。スマホではフリックの速さで投げる強さが決まり、Meta QuestなどのVRでは作業台から手で掴んで実際に投げられる。破片は毎回違う形に割れ、素材ごとの割れる音が鳴る。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: full-bleed 3D yard; HUD hugs the corners like stencilled site signage */
+:root{
+  --panel: rgba(24,23,21,.74);
+  --panel-line: rgba(255,240,215,.14);
+  --ink: #f2ece1;
+  --ink-dim: #b9b1a3;
+  --accent: #e8792f;      /* safety orange */
+  --accent-ink: #1d1712;
+  --bg: #1c1b19;
+  --f-display: "Dela Gothic One", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --f-num: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+html,body{height:100%;margin:0;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;background:var(--bg);color:var(--ink);font-family:var(--f-body)}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.hud{position:fixed;pointer-events:none;z-index:2}
+.hud > *{pointer-events:auto}
+#top{top:calc(14px + env(safe-area-inset-top,0px));left:calc(14px + env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:8px}
+.title{font-family:var(--f-display);font-size:22px;letter-spacing:.04em;line-height:1;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.title small{display:block;font-family:var(--f-body);font-weight:500;font-size:11.5px;letter-spacing:.06em;color:var(--ink-dim);margin-top:6px}
+.stats{display:flex;gap:2px;background:var(--panel);border:1px solid var(--panel-line);border-radius:6px;padding:6px 4px;backdrop-filter:blur(6px);width:max-content}
+.stat{padding:0 10px;display:flex;flex-direction:column;gap:2px}
+.stat + .stat{border-left:1px solid var(--panel-line)}
+.stat b{font-family:var(--f-num);font-size:18px;font-variant-numeric:tabular-nums;font-weight:500}
+.stat span{font-size:10.5px;letter-spacing:.08em;color:var(--ink-dim)}
+#tr{top:calc(14px + env(safe-area-inset-top,0px));right:calc(14px + env(safe-area-inset-right,0px));display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:52vw}
+button{font-family:var(--f-body);font-weight:700;font-size:13px;color:var(--ink);background:var(--panel);border:1px solid var(--panel-line);border-radius:6px;padding:8px 12px;cursor:pointer;backdrop-filter:blur(6px)}
+button:hover{border-color:rgba(255,240,215,.35)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#bVR{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+#bottom{left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px;width:min(980px,calc(100vw - 32px))}
+.pick{display:flex;overflow-x:auto;max-width:100%;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;background:var(--panel);border:1px solid var(--panel-line);border-radius:8px;padding:4px;gap:4px;backdrop-filter:blur(6px)}
+.pick::-webkit-scrollbar{display:none}
+.pick button{background:transparent;border:0;border-radius:5px;padding:8px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;flex:0 0 auto;scroll-snap-align:start;white-space:nowrap}
+.pick button em{font-style:normal;font-family:var(--f-num);font-weight:500;font-size:10.5px;color:var(--ink-dim)}
+.pick button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.pick button[aria-pressed="true"] em{color:rgba(29,23,18,.7)}
+.meter{width:100%;height:8px;border-radius:4px;background:rgba(24,23,21,.6);border:1px solid var(--panel-line);overflow:hidden}
+.meter i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#d9b38c,var(--accent) 60%,#ff4d2a)}
+.hint{font-size:12px;color:var(--ink-dim);text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+[hidden]{display:none!important}
+#vrMsg{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:rgba(10,10,9,.6);padding:16px}
+#vrMsg div{max-width:420px;background:#24221f;border:1px solid var(--panel-line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.6}
+#vrMsg b{font-family:var(--f-display);font-weight:400;font-size:18px}
+#vrMsg button{align-self:flex-end}
+@media (max-width:520px){
+  .title{font-size:18px}
+  .pick{width:100%}
+  .pick button{padding:7px 10px}
+  .stat b{font-size:15px}
+  .stat{padding:0 7px}
+  .stat span{font-size:9.5px;letter-spacing:.04em}
+  #tr button{padding:6px 9px;font-size:12px}
+  .stats{margin-top:34px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="投てき場の3Dビュー"></canvas>
+
+<div class="hud" id="top">
+  <div class="title">レンガ割り場<small>重さと速さで割れ方が変わります</small></div>
+  <div class="stats">
+    <div class="stat"><b id="sThrown">0</b><span>投げた</span></div>
+    <div class="stat"><b id="sBroken">0</b><span>割れた</span></div>
+    <div class="stat"><b id="sFrag">0</b><span>破片</span></div>
+    <div class="stat"><b id="sSpeed">—</b><span>初速 km/h</span></div>
+    <div class="stat"><b id="sImpact">—</b><span>衝撃 km/h</span></div>
+  </div>
+</div>
+
+<div class="hud" id="tr">
+  <button id="bVR" type="button" hidden>VRで遊ぶ</button>
+  <button id="bDist" type="button">距離 6 m</button>
+  <button id="bSound" type="button">音 ON</button>
+  <button id="bClear" type="button">片付ける</button>
+</div>
+
+<div class="hud" id="bottom">
+  <div class="pick" role="group" aria-label="投げるもの">
+    <button data-kind="brick" type="button" aria-pressed="true">赤レンガ<em>210×100×60 · 2.3 kg</em></button>
+    <button data-kind="block" type="button" aria-pressed="false">空洞ブロック<em>390×190×150 · 11.5 kg</em></button>
+    <button data-kind="pot" type="button" aria-pressed="false">素焼き鉢<em>7号 Ø210 · 1.8 kg</em></button>
+    <button data-kind="potSoil" type="button" aria-pressed="false">鉢 + 培養土<em>7号 · 4.7 kg</em></button>
+    <button data-kind="kawara" type="button" aria-pressed="false">いぶし瓦<em>J形桟瓦 · 3.1 kg</em></button>
+    <button data-kind="bottle" type="button" aria-pressed="false">ビール瓶<em>大瓶 633 ml · 560 g</em></button>
+    <button data-kind="plate" type="button" aria-pressed="false">染付の皿<em>Ø210 磁器 · 430 g</em></button>
+  </div>
+  <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+  <div class="hint" id="hint">壁に向かってフリックして投げる。速く弾くほど強く当たる</div>
+</div>
+
+<div id="vrMsg" hidden role="dialog" aria-labelledby="vrMsgT">
+  <div>
+    <b id="vrMsgT">VRを開始できませんでした</b>
+    <span id="vrMsgB"></span>
+    <button id="vrMsgClose" type="button">閉じる</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script>
+(function(){
+"use strict";
+const $ = id => document.getElementById(id);
+const rand = (a,b) => a + Math.random()*(b-a);
+const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
+const V3 = (x,y,z) => new THREE.Vector3(x||0,y||0,z||0);
+
+/* ---------------- renderer / scene ---------------- */
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfc7cc);
+scene.fog = new THREE.Fog(0xbfc7cc, 18, 60);
+
+// the player stands on "rig"; in VR the headset moves the camera inside it
+const rig = new THREE.Group(); scene.add(rig);
+const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 120);
+rig.add(camera);
+let throwDist = 6;
+const vr = {on:false};
+let benchBody = null;          // made with the VR bench below
+function placeCamera(){
+  rig.position.set(0, 0, throwDist);
+  rig.updateMatrixWorld(true);
+  if (!vr.on){ camera.position.set(0, 1.55, 0); camera.lookAt(0, 0.95, 0); }
+  placeBenchBody();
+}
+placeCamera();
+
+const hemi = new THREE.HemisphereLight(0xdfe7ee, 0x6b6157, 0.75);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+sun.position.set(-4, 9, 7);
+sun.target.position.set(0, 0, 1.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left:-7, right:7, top:7, bottom:-5, near:1, far:30});
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.015;
+scene.add(sun, sun.target);
+
+/* ---------------- procedural textures ---------------- */
+function makeCanvas(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
+function toTex(c, srgb){
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (srgb) t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = maxAniso;
+  return t;
+}
+// wrapped soft blob so the tile repeats without seams
+function blob(g,w,h,x,y,r,col){
+  for (let ox=-1; ox<=1; ox++) for (let oy=-1; oy<=1; oy++){
+    const cx = x+ox*w, cy = y+oy*h;
+    if (cx+r<0||cx-r>w||cy+r<0||cy-r>h) continue;
+    const gr = g.createRadialGradient(cx,cy,0,cx,cy,r);
+    gr.addColorStop(0,col); gr.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(cx-r,cy-r,r*2,r*2);
+  }
+}
+function specks(g,w,h,n,colFn,rmin,rmax){
+  for (let i=0;i<n;i++){
+    g.fillStyle = colFn();
+    const r = rand(rmin,rmax), x=Math.random()*w, y=Math.random()*h;
+    g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+  }
+}
+function stones(g,w,h,n,colFn,rmin,rmax){
+  for (let i=0;i<n;i++){
+    const x=Math.random()*w, y=Math.random()*h, r=rand(rmin,rmax), k=5+(Math.random()*4|0);
+    g.fillStyle = colFn(); g.beginPath();
+    for (let j=0;j<k;j++){ const a=j/k*Math.PI*2+rand(-.3,.3), rr=r*rand(.6,1.1); const px=x+Math.cos(a)*rr, py=y+Math.sin(a)*rr; j?g.lineTo(px,py):g.moveTo(px,py); }
+    g.closePath(); g.fill();
+  }
+}
+function brickOuterTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#8f4128'; g.fillRect(0,0,S,S);
+  for (let i=0;i<70;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(30,110), `hsla(${rand(8,22)},${rand(45,60)}%,${rand(22,42)}%,${rand(.18,.35)})`);
+  for (let i=0;i<14;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(40,90), `rgba(40,22,15,${rand(.12,.25)})`); // kiln flashing
+  specks(g,S,S,9000,()=>`hsla(${rand(10,25)},${rand(35,55)}%,${rand(25,48)}%,${rand(.25,.6)})`,.4,1.4);
+  specks(g,S,S,1600,()=>`rgba(214,180,150,${rand(.25,.6)})`,.3,1.1);   // sand
+  specks(g,S,S,900,()=>`rgba(30,16,10,${rand(.4,.8)})`,.4,1.6);        // pits
+  return c;
+}
+function brickInnerTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#ad5b3c'; g.fillRect(0,0,S,S);
+  for (let i=0;i<50;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(20,80), `hsla(${rand(12,24)},${rand(50,62)}%,${rand(38,52)}%,${rand(.2,.4)})`);
+  specks(g,S,S,16000,()=>`hsla(${rand(12,26)},${rand(40,60)}%,${rand(30,58)}%,${rand(.3,.7)})`,.4,1.5);
+  specks(g,S,S,2500,()=>`rgba(230,200,170,${rand(.3,.7)})`,.3,1.2);
+  specks(g,S,S,2200,()=>`rgba(50,24,14,${rand(.5,.9)})`,.5,2.2);
+  return c;
+}
+function blockOuterTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#8b8a85'; g.fillRect(0,0,S,S);
+  for (let i=0;i<60;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(30,120), `hsla(${rand(30,50)},${rand(3,8)}%,${rand(42,62)}%,${rand(.15,.3)})`);
+  specks(g,S,S,14000,()=>`hsla(40,${rand(2,6)}%,${rand(35,70)}%,${rand(.25,.6)})`,.4,1.3);
+  specks(g,S,S,5000,()=>`rgba(28,27,25,${rand(.45,.85)})`,.5,2.4);   // open pores typical of block
+  stones(g,S,S,300,()=>`hsla(${rand(20,45)},${rand(5,15)}%,${rand(35,60)}%,.6)`,1.5,3.5);
+  return c;
+}
+function blockInnerTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#a3a29b'; g.fillRect(0,0,S,S);
+  specks(g,S,S,12000,()=>`hsla(40,${rand(2,6)}%,${rand(45,75)}%,${rand(.3,.6)})`,.4,1.4);
+  stones(g,S,S,1400,()=>`hsla(${rand(15,50)},${rand(4,18)}%,${rand(28,62)}%,${rand(.7,.95)})`,1.6,5.5);
+  specks(g,S,S,3500,()=>`rgba(35,34,31,${rand(.5,.9)})`,.6,2.6);
+  return c;
+}
+function wallTex(){
+  const W=2048, H=640, c=makeCanvas(W,H), g=c.getContext('2d');
+  const pxm = W/8; // 8 m wide wall
+  g.fillStyle='#a7a59e'; g.fillRect(0,0,W,H);
+  for (let i=0;i<220;i++) blob(g,W,H,Math.random()*W,Math.random()*H,rand(40,200), `hsla(${rand(30,50)},${rand(3,8)}%,${rand(48,72)}%,${rand(.08,.2)})`);
+  specks(g,W,H,40000,()=>`hsla(40,4%,${rand(40,80)}%,${rand(.15,.4)})`,.4,1.3);
+  specks(g,W,H,5000,()=>`rgba(50,48,44,${rand(.3,.7)})`,.5,1.8);   // bug holes
+  // rain streaks from the top edge
+  for (let i=0;i<120;i++){ const x=Math.random()*W, w=rand(4,26), len=rand(60,H*.9);
+    const gr=g.createLinearGradient(0,0,0,len); gr.addColorStop(0,`rgba(60,58,52,${rand(.12,.28)})`); gr.addColorStop(1,'rgba(60,58,52,0)');
+    g.fillStyle=gr; g.fillRect(x,0,w,len); }
+  // splash dirt at the foot
+  const gr=g.createLinearGradient(0,H,0,H-120); gr.addColorStop(0,'rgba(55,50,42,.55)'); gr.addColorStop(1,'rgba(55,50,42,0)');
+  g.fillStyle=gr; g.fillRect(0,H-120,W,120);
+  // formwork panel joints (1800 × 900)
+  g.strokeStyle='rgba(70,68,62,.55)'; g.lineWidth=2;
+  for (let x=0.2*pxm; x<W; x+=1.8*pxm){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,H); g.stroke(); }
+  for (let y=H-0.9*pxm; y>0; y-=0.9*pxm){ g.beginPath(); g.moveTo(0,y); g.lineTo(W,y); g.stroke(); }
+  // separator cone holes (P-con)
+  for (let x=0.2*pxm+0.45*pxm; x<W; x+=0.9*pxm) for (let y=H-0.45*pxm; y>0; y-=0.6*pxm){
+    const r=0.017*pxm;
+    g.fillStyle='rgba(120,118,110,1)'; g.beginPath(); g.arc(x,y,r*1.25,0,7); g.fill();
+    g.fillStyle='rgba(58,56,52,1)'; g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+    g.fillStyle='rgba(95,92,86,1)'; g.beginPath(); g.arc(x,y,r*.45,0,7); g.fill();
+  }
+  return c;
+}
+function asphaltTex(){
+  const S=1024, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#45433f'; g.fillRect(0,0,S,S);
+  for (let i=0;i<80;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(60,220), `rgba(${rand(25,90)|0},${rand(25,88)|0},${rand(25,82)|0},${rand(.08,.2)})`);
+  stones(g,S,S,9000,()=>`hsla(${rand(20,45)},${rand(0,8)}%,${rand(30,62)}%,${rand(.5,.9)})`,1,3.2);
+  specks(g,S,S,9000,()=>`rgba(18,18,17,${rand(.5,.9)})`,.6,2);
+  return c;
+}
+function potOuterTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#b5673f'; g.fillRect(0,0,S,S);
+  for (let i=0;i<60;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(30,120), `hsla(${rand(14,26)},${rand(48,62)}%,${rand(40,56)}%,${rand(.15,.3)})`);
+  // throwing rings left by the wheel
+  for (let y=0;y<S;y+=rand(2,7)){ g.fillStyle=`rgba(${Math.random()<.5?'70,32,16':'235,170,130'},${rand(.03,.1)})`; g.fillRect(0,y,S,rand(1,3)); }
+  specks(g,S,S,7000,()=>`hsla(${rand(14,26)},${rand(40,58)}%,${rand(36,60)}%,${rand(.2,.5)})`,.3,1.1);
+  specks(g,S,S,700,()=>`rgba(60,28,14,${rand(.3,.6)})`,.3,1.1);
+  // pale efflorescence blooms
+  for (let i=0;i<7;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(25,70), `rgba(236,224,206,${rand(.08,.18)})`);
+  return c;
+}
+function potInnerTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#c4703f'; g.fillRect(0,0,S,S);
+  for (let i=0;i<40;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(20,70), `hsla(${rand(16,26)},${rand(55,68)}%,${rand(42,55)}%,${rand(.2,.4)})`);
+  specks(g,S,S,14000,()=>`hsla(${rand(15,28)},${rand(45,65)}%,${rand(38,62)}%,${rand(.3,.6)})`,.3,1.1);
+  specks(g,S,S,1200,()=>`rgba(70,34,18,${rand(.4,.8)})`,.3,1.2);
+  return c;
+}
+function soilOuterTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#3e2d21'; g.fillRect(0,0,S,S);
+  for (let i=0;i<60;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(20,80), `rgba(${rand(25,80)|0},${rand(18,55)|0},${rand(12,35)|0},${rand(.2,.4)})`);
+  stones(g,S,S,2600,()=>`hsla(${rand(18,32)},${rand(25,45)}%,${rand(12,30)}%,${rand(.6,.95)})`,1.2,4);   // crumbs
+  stones(g,S,S,260,()=>`hsla(${rand(18,28)},${rand(35,55)}%,${rand(28,42)}%,.9)`,2,6);                 // bark chips
+  specks(g,S,S,700,()=>`rgba(232,230,220,${rand(.6,.95)})`,1,2.4);                                    // perlite
+  specks(g,S,S,3000,()=>`rgba(15,10,7,${rand(.5,.9)})`,.6,2);
+  return c;
+}
+function soilInnerTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#2f2219'; g.fillRect(0,0,S,S);
+  stones(g,S,S,3200,()=>`hsla(${rand(18,32)},${rand(25,40)}%,${rand(10,24)}%,${rand(.6,.95)})`,1.2,4);
+  specks(g,S,S,500,()=>`rgba(225,222,212,${rand(.5,.9)})`,1,2.2);
+  specks(g,S,S,3000,()=>`rgba(10,7,5,${rand(.5,.9)})`,.6,2);
+  return c;
+}
+function kawaraOuterTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#5a5f63'; g.fillRect(0,0,S,S);
+  // smoked (ibushi) silver: mottled carbon film
+  for (let i=0;i<90;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(25,120), `hsla(${rand(195,215)},${rand(4,10)}%,${rand(26,52)}%,${rand(.12,.3)})`);
+  for (let i=0;i<20;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(20,60), `rgba(205,210,214,${rand(.06,.14)})`);
+  specks(g,S,S,6000,()=>`hsla(205,6%,${rand(25,60)}%,${rand(.2,.5)})`,.3,1.1);
+  specks(g,S,S,500,()=>`rgba(20,22,24,${rand(.4,.8)})`,.3,1.2);
+  return c;
+}
+function kawaraInnerTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#8d8b85'; g.fillRect(0,0,S,S);
+  for (let i=0;i<40;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(20,70), `hsla(${rand(30,45)},${rand(3,9)}%,${rand(48,62)}%,${rand(.2,.35)})`);
+  specks(g,S,S,14000,()=>`hsla(40,${rand(2,7)}%,${rand(40,70)}%,${rand(.3,.6)})`,.3,1.2);
+  specks(g,S,S,1500,()=>`rgba(40,40,38,${rand(.4,.8)})`,.3,1.3);
+  return c;
+}
+// glazed plate seen from above: texture spans 0.24 m and is centred on the plate
+function plateOuterTex(){
+  const S=1024, c=makeCanvas(S,S), g=c.getContext('2d'), m=S/.24, C=S/2;
+  g.fillStyle='#f2f0ea'; g.fillRect(0,0,S,S);
+  for (let i=0;i<30;i++) blob(g,S,S,Math.random()*S,Math.random()*S,rand(60,200), `rgba(${rand(200,230)|0},${rand(210,232)|0},${rand(222,240)|0},${rand(.08,.18)})`);
+  const ring=(r,w,a)=>{ g.strokeStyle=`rgba(32,58,128,${a})`; g.lineWidth=w*m; g.beginPath(); g.arc(C,C,r*m,0,Math.PI*2); g.stroke(); };
+  ring(.1015,.0028,.85); ring(.0955,.0009,.7); ring(.058,.0008,.55); ring(.052,.0006,.45);
+  // hand-painted cobalt plum blossom in the well
+  g.save(); g.translate(C,C); g.fillStyle='rgba(38,66,140,.78)';
+  for (let k=0;k<5;k++){ g.rotate(Math.PI*2/5); g.beginPath(); g.ellipse(0,-.014*m,.0085*m,.012*m,0,0,Math.PI*2); g.fill(); }
+  g.fillStyle='rgba(242,240,234,1)'; g.beginPath(); g.arc(0,0,.0045*m,0,7); g.fill();
+  g.fillStyle='rgba(38,66,140,.9)'; for (let k=0;k<5;k++){ const a=k/5*Math.PI*2+.6; g.beginPath(); g.arc(Math.cos(a)*.0035*m,Math.sin(a)*.0035*m,.0009*m,0,7); g.fill(); }
+  g.strokeStyle='rgba(38,66,140,.6)'; g.lineWidth=.0012*m; g.beginPath(); g.moveTo(.012*m,.018*m); g.quadraticCurveTo(.03*m,.03*m,.042*m,.022*m); g.stroke();
+  g.restore();
+  specks(g,S,S,1200,()=>`rgba(120,120,130,${rand(.05,.15)})`,.4,1.2);
+  return c;
+}
+function plateInnerTex(){
+  const S=512, c=makeCanvas(S,S), g=c.getContext('2d');
+  g.fillStyle='#e6dfd2'; g.fillRect(0,0,S,S);
+  specks(g,S,S,9000,()=>`hsla(${rand(30,45)},${rand(10,25)}%,${rand(72,90)}%,${rand(.3,.6)})`,.3,1.1);
+  specks(g,S,S,600,()=>`rgba(120,100,80,${rand(.2,.5)})`,.3,1);
+  return c;
+}
+function plywoodTex(){
+  const W=512, H=1024, c=makeCanvas(W,H), g=c.getContext('2d');
+  g.fillStyle='#c9a36e'; g.fillRect(0,0,W,H);
+  for (let i=0;i<180;i++){ const x=Math.random()*W; g.strokeStyle=`rgba(${rand(120,170)|0},${rand(80,110)|0},${rand(40,60)|0},${rand(.08,.25)})`; g.lineWidth=rand(1,5);
+    g.beginPath(); g.moveTo(x,0); for (let y=0;y<=H;y+=32) g.lineTo(x+Math.sin(y*.01+i)*rand(4,14),y); g.stroke(); }
+  for (let i=0;i<5;i++) blob(g,W,H,Math.random()*W,Math.random()*H,rand(8,18),'rgba(90,55,25,.55)');   // knots
+  for (let i=0;i<10;i++) blob(g,W,H,Math.random()*W,Math.random()*H,rand(30,90),'rgba(60,50,40,.12)');  // grime
+  return c;
+}
+const T = {
+  brickO: brickOuterTex(), brickI: brickInnerTex(),
+  blockO: blockOuterTex(), blockI: blockInnerTex(),
+  potO: potOuterTex(), potI: potInnerTex(), soilO: soilOuterTex(), soilI: soilInnerTex()
+};
+function stoneMat(cv, rough, bump){
+  const map = toTex(cv,true), b = toTex(cv,false);
+  return new THREE.MeshStandardMaterial({map, bumpMap:b, bumpScale:bump, roughness:rough, metalness:0});
+}
+const MATS = {
+  brick: [stoneMat(T.brickO,.9,.012), stoneMat(T.brickI,.97,.02)],
+  block: [stoneMat(T.blockO,.95,.018), stoneMat(T.blockI,.98,.025)],
+  pot:   [stoneMat(T.potO,.86,.006), stoneMat(T.potI,.95,.012), stoneMat(T.soilO,1,.03), stoneMat(T.soilI,1,.03)]
+};
+// small sky environment for glossy surfaces (glass, glaze, smoked tile)
+const ENV = (()=>{
+  const c=makeCanvas(512,256), g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,0,0,256);
+  gr.addColorStop(0,'#eef3f7'); gr.addColorStop(.45,'#c9d2d8'); gr.addColorStop(.52,'#8e8a82'); gr.addColorStop(1,'#3b3936');
+  g.fillStyle=gr; g.fillRect(0,0,512,256);
+  blob(g,512,256,150,40,40,'rgba(255,250,235,1)'); blob(g,512,256,150,40,90,'rgba(255,250,235,.5)');
+  g.fillStyle='rgba(150,148,140,1)'; g.fillRect(0,118,512,14);       // the wall band on the horizon
+  const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; t.mapping=THREE.EquirectangularReflectionMapping;
+  const pm=new THREE.PMREMGenerator(renderer); const env=pm.fromEquirectangular(t).texture; pm.dispose(); return env;
+})();
+function glossMat(cv, rough, metal, bump){
+  const map = toTex(cv,true), b = toTex(cv,false);
+  return new THREE.MeshStandardMaterial({map, bumpMap:b, bumpScale:bump, roughness:rough, metalness:metal, envMap:ENV, envMapIntensity:1});
+}
+MATS.kawara = [glossMat(kawaraOuterTex(),.42,.45,.004), stoneMat(kawaraInnerTex(),.95,.012)];
+MATS.plate = [glossMat(plateOuterTex(),.14,0,.0005), stoneMat(plateInnerTex(),.9,.006)];
+MATS.glass = [
+  new THREE.MeshStandardMaterial({color:0x1c0901, roughness:.03, metalness:.15, transparent:true, opacity:.92, envMap:ENV, envMapIntensity:1.5, depthWrite:false}),
+  new THREE.MeshStandardMaterial({color:0x2e1203, roughness:.1, metalness:.1, transparent:true, opacity:.95, envMap:ENV, envMapIntensity:1.1, depthWrite:false})
+];
+
+/* ---------------- environment ---------------- */
+const wallW=8, wallH=2.4, wallT=0.3;
+const wallCv = wallTex();
+const wallMap = toTex(wallCv,true); wallMap.wrapS=wallMap.wrapT=THREE.ClampToEdgeWrapping;
+const wallMat = new THREE.MeshStandardMaterial({map:wallMap, bumpMap:toTex(wallCv,false), bumpScale:.01, roughness:.88});
+const wallSide = new THREE.MeshStandardMaterial({color:0x9c9a93, roughness:.9});
+const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(wallW,wallH,wallT), [wallSide,wallSide,wallSide,wallSide,wallMat,wallSide]);
+wallMesh.position.set(0, wallH/2, -wallT/2);
+wallMesh.receiveShadow = true; wallMesh.castShadow = true;
+scene.add(wallMesh);
+
+const asph = toTex(asphaltTex(), true); asph.repeat.set(16,16);
+const asphB = toTex(asphaltTex(), false); asphB.repeat.set(16,16);
+const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(48,48), new THREE.MeshStandardMaterial({map:asph,bumpMap:asphB,bumpScale:.015,roughness:.96}));
+groundMesh.rotation.x = -Math.PI/2; groundMesh.receiveShadow = true;
+scene.add(groundMesh);
+
+// distant backdrop: neighbouring wall
+const backWall = new THREE.Mesh(new THREE.BoxGeometry(60,4,0.4), new THREE.MeshStandardMaterial({color:0x8d8b84,roughness:1}));
+backWall.position.set(0,2,-14); scene.add(backWall);
+
+/* ---------------- physics ---------------- */
+const world = new CANNON.World();
+world.gravity.set(0,-9.81,0);
+world.broadphase = new CANNON.SAPBroadphase(world);
+world.allowSleep = true;
+world.solver.iterations = 12;
+const mStatic = new CANNON.Material('static'), mStone = new CANNON.Material('stone');
+world.addContactMaterial(new CANNON.ContactMaterial(mStatic, mStone, {friction:.7, restitution:.12}));
+world.addContactMaterial(new CANNON.ContactMaterial(mStone, mStone, {friction:.65, restitution:.06}));
+const mSoil = new CANNON.Material('soil');
+world.addContactMaterial(new CANNON.ContactMaterial(mStatic, mSoil, {friction:.95, restitution:0}));
+world.addContactMaterial(new CANNON.ContactMaterial(mStone, mSoil, {friction:.9, restitution:0}));
+world.addContactMaterial(new CANNON.ContactMaterial(mSoil, mSoil, {friction:.95, restitution:0}));
+const G_WORLD=1, G_OLD=2, G_NEW=4;
+function staticBody(shape, pos, quat){
+  const b = new CANNON.Body({mass:0, material:mStatic});
+  b.addShape(shape); b.position.set(pos.x,pos.y,pos.z);
+  if (quat) b.quaternion.set(quat.x,quat.y,quat.z,quat.w);
+  b.collisionFilterGroup = G_WORLD; b.collisionFilterMask = -1;
+  world.addBody(b); return b;
+}
+staticBody(new CANNON.Plane(), V3(0,0,0), new THREE.Quaternion().setFromAxisAngle(V3(1,0,0),-Math.PI/2));
+staticBody(new CANNON.Box(new CANNON.Vec3(wallW/2,wallH/2,wallT/2)), wallMesh.position);
+staticBody(new CANNON.Box(new CANNON.Vec3(30,2,.2)), backWall.position);
+const inWorld = b => world.bodies.indexOf(b) !== -1;
+const removeBody = b => { if (inWorld(b)) (world.removeBody ? world.removeBody(b) : world.remove(b)); };
+
+/* ---------------- convex polytopes & fracture ---------------- */
+const EPS = 1e-7;
+const SOIL = 2;            // material index base for potting soil faces
+const SOIL_DENS = 1100;
+const BOX_F = [[0,4,6,2],[1,3,7,5],[0,1,5,4],[2,6,7,3],[0,2,3,1],[4,5,7,6]];
+const BOX_N = [V3(-1,0,0),V3(1,0,0),V3(0,-1,0),V3(0,1,0),V3(0,0,-1),V3(0,0,1)];
+function boxPoly(min,max,inner,offset){
+  const c = i => V3(i&1?max.x:min.x, i&2?max.y:min.y, i&4?max.z:min.z);
+  return {faces: BOX_F.map((f,i)=>({verts:f.map(c), n:BOX_N[i].clone(), inner:!!(inner&&inner[i]), m:0})), offset:offset.clone(), m:0};
+}
+function newell(vs){
+  const n = V3(0,0,0), L = vs.length;
+  for (let i=0;i<L;i++){ const a=vs[i], b=vs[(i+1)%L];
+    n.x += (a.y-b.y)*(a.z+b.z); n.y += (a.z-b.z)*(a.x+b.x); n.z += (a.x-b.x)*(a.y+b.y); }
+  return n.normalize();
+}
+// convex polytope from a cross-section ring extruded between two heights
+function ringPoly(bot, top, sideInner, botInner, topInner, m, off, cell){
+  const lists = [bot.slice(), top.slice()], flags = [botInner, topInner];
+  for (let i=0;i<bot.length;i++){ const k=(i+1)%bot.length; lists.push([bot[i],bot[k],top[k],top[i]]); flags.push(sideInner[i]); }
+  const cen = V3(0,0,0); let cnt=0;
+  for (const l of lists) for (const v of l){ cen.add(v); cnt++; }
+  cen.multiplyScalar(1/cnt);
+  const faces = lists.map((vs,i)=>{
+    const n = newell(vs), fc = vs.reduce((s,v)=>s.add(v),V3(0,0,0)).multiplyScalar(1/vs.length);
+    if (n.dot(fc.sub(cen))<0) n.negate();
+    return {verts:vs, n, inner:!!flags[i], m};
+  });
+  return {faces, offset:off.clone(), m, cell};
+}
+function volCent(p){
+  if (p._v !== undefined) return p;
+  const o = p.faces[0].verts[0]; let vol=0; const C=V3(0,0,0);
+  const a=V3(), b=V3(), cc=V3(), t=V3(), e1=V3(), e2=V3();
+  for (const f of p.faces){
+    const vs=f.verts;
+    for (let i=1;i<vs.length-1;i++){
+      a.subVectors(vs[0],o); b.subVectors(vs[i],o); cc.subVectors(vs[i+1],o);
+      let v = a.dot(t.crossVectors(b,cc))/6;
+      e1.subVectors(vs[i],vs[0]); e2.subVectors(vs[i+1],vs[0]);
+      if (t.crossVectors(e1,e2).dot(f.n) < 0) v = -v;   // winding-independent
+      vol += v;
+      C.addScaledVector(V3(o.x+vs[0].x+vs[i].x+vs[i+1].x, o.y+vs[0].y+vs[i].y+vs[i+1].y, o.z+vs[0].z+vs[i].z+vs[i+1].z), v/4);
+    }
+  }
+  p._v = Math.abs(vol); p._c = Math.abs(vol)>1e-12 ? C.multiplyScalar(1/vol) : o.clone();
+  return p;
+}
+function aabb(p){
+  const mn=V3(Infinity,Infinity,Infinity), mx=V3(-Infinity,-Infinity,-Infinity);
+  for (const f of p.faces) for (const v of f.verts){ mn.min(v); mx.max(v); }
+  return {min:mn,max:mx};
+}
+// oriented bounding box via principal axes, so thin curved shards get tight colliders
+function jacobi3(A){
+  const a = A.map(r=>r.slice()), V = [[1,0,0],[0,1,0],[0,0,1]];
+  for (let sweep=0; sweep<12; sweep++){
+    for (let p=0;p<2;p++) for (let q=p+1;q<3;q++){
+      if (Math.abs(a[p][q]) < 1e-14) continue;
+      const th = (a[q][q]-a[p][p])/(2*a[p][q]);
+      const tt = (th>=0?1:-1)/(Math.abs(th)+Math.sqrt(th*th+1)), c = 1/Math.sqrt(tt*tt+1), s = tt*c;
+      for (let k=0;k<3;k++){ const kp=a[k][p], kq=a[k][q]; a[k][p]=c*kp-s*kq; a[k][q]=s*kp+c*kq; }
+      for (let k=0;k<3;k++){ const pk=a[p][k], qk=a[q][k]; a[p][k]=c*pk-s*qk; a[q][k]=s*pk+c*qk; }
+      for (let k=0;k<3;k++){ const kp=V[k][p], kq=V[k][q]; V[k][p]=c*kp-s*kq; V[k][q]=s*kp+c*kq; }
+    }
+  }
+  return [0,1,2].map(j=>V3(V[0][j],V[1][j],V[2][j]).normalize());
+}
+function obb(p){
+  const vs=[]; for (const f of p.faces) for (const v of f.verts) vs.push(v);
+  const m = vs.reduce((s,v)=>s.add(v),V3(0,0,0)).multiplyScalar(1/vs.length);
+  const C=[[0,0,0],[0,0,0],[0,0,0]];
+  for (const v of vs){ const d=[v.x-m.x,v.y-m.y,v.z-m.z]; for (let i=0;i<3;i++) for (let j=0;j<3;j++) C[i][j]+=d[i]*d[j]; }
+  const ax = jacobi3(C);
+  if (ax[0].clone().cross(ax[1]).dot(ax[2]) < 0) ax[2].negate();
+  const mn=[Infinity,Infinity,Infinity], mx=[-Infinity,-Infinity,-Infinity];
+  for (const v of vs) for (let i=0;i<3;i++){ const d=v.dot(ax[i]); if (d<mn[i]) mn[i]=d; if (d>mx[i]) mx[i]=d; }
+  const center = V3(0,0,0), half = V3((mx[0]-mn[0])/2,(mx[1]-mn[1])/2,(mx[2]-mn[2])/2);
+  for (let i=0;i<3;i++) center.addScaledVector(ax[i], (mn[i]+mx[i])/2);
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax[0],ax[1],ax[2]));
+  return {center, half, q};
+}
+function splitPoly(p,n,d){
+  const front=[], back=[], on=[];
+  for (const f of p.faces){
+    const fv=[], bv=[]; let hasF=false, hasB=false; const vs=f.verts, L=vs.length;
+    for (let i=0;i<L;i++){
+      const a=vs[i], b=vs[(i+1)%L];
+      const da=n.dot(a)-d, db=n.dot(b)-d;
+      const ca = da>EPS?1:da<-EPS?-1:0, cb = db>EPS?1:db<-EPS?-1:0;
+      if (ca>0) hasF=true; if (ca<0) hasB=true;
+      if (ca>=0) fv.push(a); if (ca<=0) bv.push(a); if (ca===0) on.push(a);
+      if (ca*cb<0){ const q=a.clone().lerp(b, da/(da-db)); fv.push(q); bv.push(q); on.push(q); }
+    }
+    if (hasF && fv.length>=3) front.push({verts:fv,n:f.n,inner:f.inner,m:f.m,sn:f.sn});
+    if (hasB && bv.length>=3) back.push({verts:bv,n:f.n,inner:f.inner,m:f.m,sn:f.sn});
+  }
+  const pts=[];
+  for (const q of on) if (!pts.some(r=>r.distanceToSquared(q)<1e-12)) pts.push(q);
+  if (pts.length<3 || front.length<3 || back.length<3) return null;
+  const c = pts.reduce((s,q)=>s.add(q),V3(0,0,0)).multiplyScalar(1/pts.length);
+  const u = Math.abs(n.x)<.9 ? V3(1,0,0).cross(n).normalize() : V3(0,1,0).cross(n).normalize();
+  const w = n.clone().cross(u);
+  const tmp=V3();
+  pts.sort((A,B)=>{ tmp.subVectors(A,c); const aa=Math.atan2(tmp.dot(w),tmp.dot(u)); tmp.subVectors(B,c); return aa-Math.atan2(tmp.dot(w),tmp.dot(u)); });
+  back.push({verts:pts.slice(), n:n.clone(), inner:true, m:p.m});
+  front.push({verts:pts.slice().reverse(), n:n.clone().negate(), inner:true, m:p.m});
+  return [{faces:front, offset:p.offset.clone(), m:p.m}, {faces:back, offset:p.offset.clone(), m:p.m}];
+}
+function randUnit(){ const z=rand(-1,1), a=rand(0,Math.PI*2), r=Math.sqrt(1-z*z); return V3(r*Math.cos(a), r*Math.sin(a), z); }
+function fracture(poly, count, hit, bias, minAbs){
+  let pieces=[poly]; let guard=0;
+  const minV = Math.max(minAbs || 1.5e-6, volCent(poly)._v*0.012);
+  while (pieces.length<count && guard++<count*10){
+    pieces.sort((a,b)=>volCent(b)._v-volCent(a)._v);
+    const p = pieces[0], bb = aabb(p);
+    const pt = V3(rand(.3,.7),rand(.3,.7),rand(.3,.7)).multiply(bb.max.clone().sub(bb.min)).add(bb.min);
+    if (hit) pt.lerp(hit.clone().clamp(bb.min,bb.max), .3);
+    let nrm = randUnit();
+    if (bias && pieces.length===1) nrm.add(bias).normalize();
+    const r = splitPoly(p, nrm, nrm.dot(pt));
+    if (!r) continue;
+    if (volCent(r[0])._v<minV || volCent(r[1])._v<minV) continue;
+    pieces[0]=r[0]; pieces.push(r[1]);
+  }
+  return pieces;
+}
+// move a group of parts so their shared centre of mass sits at the origin
+function recenterParts(parts){
+  let tv=0; const c=V3(0,0,0);
+  for (const p of parts){ volCent(p); tv+=p._v; c.addScaledVector(p._c, p._v); }
+  c.multiplyScalar(1/Math.max(tv,1e-12));
+  const out = parts.map(p=>{
+    const q = {faces:p.faces.map(f=>({verts:f.verts.map(v=>v.clone().sub(c)), n:f.n, inner:f.inner, m:f.m, sn:f.sn})), offset:p.offset.clone().add(c), m:p.m, cell:p.cell};
+    q._v = p._v; q._c = p._c.clone().sub(c);
+    return q;
+  });
+  return {parts:out, c};
+}
+
+/* ---------------- geometry from polytopes ---------------- */
+function partsGeometry(parts, tile){
+  const B = [0,1,2,3].map(()=>[[],[],[]]);
+  const e1=V3(), e2=V3(), cr=V3();
+  for (const p of parts) for (const f of p.faces){
+    const n=f.n, ax=Math.abs(n.x)>Math.abs(n.y)?(Math.abs(n.x)>Math.abs(n.z)?0:2):(Math.abs(n.y)>Math.abs(n.z)?1:2);
+    const tgt = B[(f.m||0) + (f.inner?1:0)], vs=f.verts;
+    for (let i=1;i<vs.length-1;i++){
+      let a=vs[0], b=vs[i], c=vs[i+1];
+      e1.subVectors(b,a); e2.subVectors(c,a); cr.crossVectors(e1,e2);
+      if (cr.lengthSq()<1e-16) continue;
+      if (cr.dot(n)<0){ const t=b; b=c; c=t; }
+      for (const v of [a,b,c]){
+        tgt[0].push(v.x,v.y,v.z);
+        if (f.sn){
+          // revolved surface: bend the facet normal round the axis so the glass reads as one smooth curve
+          const rx=v.x+p.offset.x, rz=v.z+p.offset.z, rl=Math.hypot(rx,rz)||1, h=Math.hypot(n.x,n.z);
+          const sg = (n.x*rx+n.z*rz) >= 0 ? 1 : -1;
+          tgt[1].push(sg*h*rx/rl, n.y, sg*h*rz/rl);
+        } else tgt[1].push(n.x,n.y,n.z);
+        const wx=v.x+p.offset.x, wy=v.y+p.offset.y, wz=v.z+p.offset.z;
+        if (ax===0) tgt[2].push(wz/tile, wy/tile); else if (ax===1) tgt[2].push(wx/tile, wz/tile); else tgt[2].push(wx/tile, wy/tile);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  const P=[], N=[], U=[]; let start=0;
+  B.forEach((b,i)=>{ const cnt=b[0].length/3; if (cnt){ g.addGroup(start,cnt,i); start+=cnt; P.push(...b[0]); N.push(...b[1]); U.push(...b[2]); } });
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P,3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N,3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U,2));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/* ---------------- kinds ---------------- */
+const KIND = {
+  brick:  { mat:'brick', density:1850, tile:.34, thr:6.5, vmin:5,   vmax:24, dust:0xb07158, freq:2600 },
+  block:  { mat:'block', density:2000, tile:.42, thr:4.8, vmin:3.5, vmax:13, dust:0xbab7ae, freq:1300 },
+  pot:    { mat:'pot',   density:1750, tile:.30, thr:3.0, vmin:4,   vmax:20, dust:0xc98d6b, freq:3400, snd:'clay', grid:{N:14,wrap:true}, k:[3,1.1,3,16], chip:.035, split:0 },
+  potSoil:{ mat:'pot',   density:1750, tile:.30, thr:3.0, vmin:3.5, vmax:15, dust:0xc98d6b, freq:3400, snd:'clay', grid:{N:14,wrap:true}, k:[3,1.1,3,16], chip:.035, split:0, soil:true },
+  kawara: { mat:'kawara',density:2000, tile:.30, thr:4.4, vmin:4,   vmax:20, dust:0x8f8e89, freq:2300, snd:'clay', grid:{N:14,wrap:false}, k:[2,.8,2,10], chip:.03, split:.2 },
+  bottle: { mat:'glass', density:2500, tile:.20, thr:4.2, vmin:4,   vmax:26, dust:null,     freq:5200, snd:'glass', grid:{N:20,wrap:true}, k:[7,1.8,6,30], chip:.03, split:.55 },
+  plate:  { mat:'plate', density:2300, tile:.24, thr:3.6, vmin:4,   vmax:22, dust:0xece8df, freq:3800, snd:'porcelain', grid:{N:16,wrap:true}, k:[2,.9,2,12], chip:.025, split:.3 }
+};
+const KLIST = ['brick','block','pot','potSoil','kawara','bottle','plate'];
+const KNAME = {brick:'赤レンガ', block:'空洞ブロック', pot:'素焼き鉢', potSoil:'鉢 + 培養土', kawara:'いぶし瓦', bottle:'ビール瓶', plate:'染付の皿'};
+const KSUB  = {brick:'2.3 kg', block:'11.5 kg', pot:'1.8 kg', potSoil:'4.7 kg', kawara:'3.1 kg', bottle:'560 g', plate:'430 g'};
+const SOIL_DUST = 0x6b5442;
+function brickParts(off){
+  return [boxPoly(V3(-.105,-.03,-.05), V3(.105,.03,.05), null, off)];
+}
+function blockParts(off){
+  // JIS C-type hollow block: 390 × 190 × 150, cores open top-to-bottom
+  const L=.39/2, H=.19/2, Tz=.15/2, s=.028, w=.03;
+  const parts=[
+    boxPoly(V3(-L,-H, Tz-s), V3(L,H,Tz), null, off),          // face shell
+    boxPoly(V3(-L,-H,-Tz),   V3(L,H,-Tz+s), null, off),       // face shell
+  ];
+  const webIn=[0,0,0,0,1,1];
+  for (const x of [-L, -w/2, L-w]) parts.push(boxPoly(V3(x,-H,-Tz+s), V3(x+w,H,Tz-s), webIn, off));
+  return parts;
+}
+// No.7 unglazed terracotta pot (7号 素焼き鉢): Ø210 top, rolled rim band, tapered wall, drain hole
+const POT = {N:14, H:.185, Rb:.068, Rt:.105, t:.009, rimH:.03, rimOut:.006, base:.011, hole:.015, ROWS:4};
+function potParts(off, withSoil){
+  const {N,H,Rb,Rt,t,rimH,rimOut,base,hole} = POT;
+  const y0=-H/2, y3=H/2, yR=y3-rimH, yM=y0+(yR-y0)*.48;
+  const R = y => Rb+(Rt-Rb)*(y-y0)/H;
+  const P = (r,a,y) => V3(r*Math.cos(a), y, r*Math.sin(a));
+  const parts = [];
+  for (let i=0;i<N;i++){
+    const a0=i/N*Math.PI*2, a1=(i+1)/N*Math.PI*2, rf=R(y0)-t;
+    const floor = y => [P(hole,a0,y), P(rf,a0,y), P(rf,a1,y), P(hole,a1,y)];
+    parts.push(ringPoly(floor(y0), floor(y0+base), [1,1,1,0], 0, 0, 0, off, {i, j:0}));
+    const wall = (y,ex) => [P(R(y)-t,a0,y), P(R(y)+ex,a0,y), P(R(y)+ex,a1,y), P(R(y)-t,a1,y)];
+    parts.push(ringPoly(wall(y0,0),  wall(yM,0),  [1,0,1,0], 0, 1, 0, off, {i, j:1}));
+    parts.push(ringPoly(wall(yM,0),  wall(yR,0),  [1,0,1,0], 1, 1, 0, off, {i, j:2}));
+    parts.push(ringPoly(wall(yR,rimOut), wall(y3,rimOut), [1,0,1,0], 0, 0, 0, off, {i, j:3}));
+  }
+  if (withSoil){
+    const yb=y0+base+.001, yt=y3-.024, ring=[], ringT=[];
+    for (let i=0;i<N;i++){ const a=i/N*Math.PI*2; ring.push(P(R(yb)-t-.0015,a,yb)); ringT.push(P(R(yt)-t-.0015,a,yt)); }
+    parts.push(ringPoly(ring, ringT, new Array(N).fill(1), 1, 0, SOIL, off, null));
+  }
+  return parts;
+}
+// J-type 桟瓦 (sangawara), smoked silver: 305 × 315, a broad trough and a roll along one edge
+const KAW = {W:.305, L:.315, M:14, R:4, th:.016};
+function kawaraY(u){ return u<.68 ? -.024*Math.sin(Math.PI*u/.68) : .016*Math.sin(Math.PI*(u-.68)/.32); }
+function kawaraParts(off){
+  const {W,L,M,R,th} = KAW, parts=[];
+  for (let i=0;i<M;i++){
+    const u0=i/M, u1=(i+1)/M, x0=-W/2+u0*W, x1=-W/2+u1*W, y0=kawaraY(u0)+.008, y1=kawaraY(u1)+.008;
+    for (let j=0;j<R;j++){
+      const z0=-L/2+j/R*L, z1=-L/2+(j+1)/R*L;
+      const sec = z => [V3(x0,y0-th,z), V3(x0,y0,z), V3(x1,y1,z), V3(x1,y1-th,z)];
+      parts.push(ringPoly(sec(z0), sec(z1), [i===0?0:1, 0, i===M-1?0:1, 0], j===0?0:1, j===R-1?0:1, 0, off, {i, j}));
+    }
+  }
+  return parts;
+}
+// 大瓶 beer bottle, amber glass: Ø77 × 290, 633 ml
+const BOT = {N:20, H:.29, t:.0038, st:[[0,.0335],[.006,.0385],[.06,.0385],[.12,.0385],[.17,.0385],[.192,.034],[.21,.026],[.228,.017],[.245,.0138],[.268,.0136],[.28,.0137],[.29,.0158]]};
+function bottleParts(off){
+  const {N,H,t,st} = BOT, parts=[], Y=y=>y-H/2;
+  const P = (r,a,y) => V3(r*Math.cos(a), Y(y), r*Math.sin(a));
+  const ri = (y,r) => y>=.279 ? .0095 : y>=.24 ? r-.0042 : r-t;
+  for (let i=0;i<N;i++){
+    const a0=i/N*Math.PI*2, a1=(i+1)/N*Math.PI*2, rf=st[0][1]-t;
+    const fl = y => [P(.002,a0,y), P(rf,a0,y), P(rf,a1,y), P(.002,a1,y)];
+    parts.push(ringPoly(fl(0), fl(.007), [1,1,1,0], 0, 0, 0, off, {i, j:0}));
+    for (let k=0;k<st.length-1;k++){
+      const [ya,ra]=st[k], [yb,rb]=st[k+1];
+      const sec = (y,r) => [P(ri(y,r),a0,y), P(r,a0,y), P(r,a1,y), P(ri(y,r),a1,y)];
+      const cell = ringPoly(sec(ya,ra), sec(yb,rb), [1,0,1,0], k===0?0:1, k===st.length-2?0:1, 0, off, {i, j:k+1});
+      cell.faces[3].sn = cell.faces[5].sn = true;    // outer and inner glass surfaces
+      parts.push(cell);
+    }
+  }
+  return parts;
+}
+// glazed porcelain plate Ø210 with a foot ring; cells run (angle × radius)
+const PLT = {N:16, th:.005, prof:[[.002,.006],[.03,.006],[.06,.006],[.075,.008],[.088,.015],[.1,.022],[.106,.025]], foot:[.056,.064,-.004], dy:-.01};
+function plateParts(off){
+  const {N,th,prof,foot,dy} = PLT, parts=[];
+  const P = (r,a,y) => V3(r*Math.cos(a), y+dy, r*Math.sin(a));
+  for (let i=0;i<N;i++){
+    const a0=i/N*Math.PI*2, a1=(i+1)/N*Math.PI*2;
+    for (let k=0;k<prof.length-1;k++){
+      const [r0,y0]=prof[k], [r1,y1]=prof[k+1];
+      const sec = a => [P(r0,a,y0-th), P(r0,a,y0), P(r1,a,y1), P(r1,a,y1-th)];
+      parts.push(ringPoly(sec(a0), sec(a1), [k===0?0:1, 0, k===prof.length-2?0:1, 0], 1, 1, 0, off, {i, j:k}));
+    }
+    const fs = a => [P(foot[0],a,foot[2]), P(foot[0],a,prof[1][1]-th), P(foot[1],a,prof[1][1]-th), P(foot[1],a,foot[2])];
+    parts.push(ringPoly(fs(a0), fs(a1), [0,1,0,0], 1, 1, 0, off, {i, j:1}));   // foot belongs to the floor cell above it
+  }
+  return parts;
+}
+function partsFor(k, off){
+  switch (k){
+    case 'brick': return brickParts(off);
+    case 'block': return blockParts(off);
+    case 'kawara': return kawaraParts(off);
+    case 'bottle': return bottleParts(V3(0,0,0));
+    case 'plate': return plateParts(V3(.12,0,.12));     // fixed so the painted rings stay centred
+    default: return potParts(off, !!KIND[k].soil);
+  }
+}
+// colliders for intact items (shards use per-cell oriented boxes)
+function addCyl(body, rt, rb, h, y){
+  const q = new CANNON.Quaternion(); q.setFromAxisAngle(new CANNON.Vec3(1,0,0), -Math.PI/2);
+  body.addShape(new CANNON.Cylinder(rt, rb, h, 16), new CANNON.Vec3(0,y,0), q);
+}
+const INTACT = {
+  pot:     b => addCyl(b, POT.Rt+POT.rimOut, POT.Rb, POT.H, 0),
+  potSoil: b => addCyl(b, POT.Rt+POT.rimOut, POT.Rb, POT.H, 0),
+  bottle:  b => { addCyl(b, .0385, .0385, .19, .095-.145); addCyl(b, .0158, .034, .10, .24-.145); },
+  plate:   b => addCyl(b, .106, .064, .029, .0005+PLT.dy+.01),
+  kawara:  (b, parts) => {
+    // one oriented box per pair of columns keeps the wave shape
+    for (let i=0;i<KAW.M;i+=2){
+      const faces=[]; for (const p of parts) if (p.cell.i===i || p.cell.i===i+1) faces.push(...p.faces);
+      const o = obb({faces});
+      b.addShape(new CANNON.Box(new CANNON.Vec3(o.half.x,o.half.y,o.half.z)), new CANNON.Vec3(o.center.x,o.center.y,o.center.z), new CANNON.Quaternion(o.q.x,o.q.y,o.q.z,o.q.w));
+    }
+  }
+};
+
+/* ---------------- pieces ---------------- */
+const pieces = [];   // everything thrown, held or broken off
+let fragCount = 0, thrown = 0, broken = 0;
+const breakQueue = [];
+let sim = 0;
+
+function makePiece(kind, parts, gen, shrink, intact){
+  const K = KIND[kind];
+  let vol = 0, mass = 0;
+  for (const p of parts){ const v = volCent(p)._v; vol += v; mass += v*(p.m===SOIL ? SOIL_DENS : K.density); }
+  mass = Math.max(.004, mass);
+  const soil = parts.every(p=>p.m===SOIL);
+  const body = new CANNON.Body({mass, material: soil ? mSoil : mStone});
+  if (intact && INTACT[kind]){
+    INTACT[kind](body, parts);
+  } else {
+    for (const p of parts){
+      const o = obb(p);
+      const h = o.half.multiplyScalar(shrink);
+      body.addShape(new CANNON.Box(new CANNON.Vec3(Math.max(h.x,.002),Math.max(h.y,.002),Math.max(h.z,.002))),
+        new CANNON.Vec3(o.center.x,o.center.y,o.center.z), new CANNON.Quaternion(o.q.x,o.q.y,o.q.z,o.q.w));
+    }
+  }
+  body.linearDamping = soil ? .05 : .01; body.angularDamping = soil ? .2 : .06;
+  body.sleepSpeedLimit = .12; body.sleepTimeLimit = .5;
+  const mesh = new THREE.Mesh(partsGeometry(parts, K.tile), MATS[K.mat]);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  scene.add(mesh);
+  const pc = {kind, parts, gen, body, mesh, vol, soil, born:sim, dead:false, isFrag:gen>0, held:null};
+  body.addEventListener('collide', e => onCollide(pc, e));
+  return pc;
+}
+function addPiece(pc){ world.addBody(pc.body); pieces.push(pc); if (pc.isFrag) fragCount++; }
+function killPiece(pc){
+  pc.dead = true; removeBody(pc.body); scene.remove(pc.mesh); pc.mesh.geometry.dispose();
+  if (pc.held){ pc.held.held = null; pc.held = null; }
+  const i = pieces.indexOf(pc); if (i>=0) pieces.splice(i,1);
+  if (pc.isFrag) fragCount--;
+}
+
+function threshold(pc){
+  if (pc.soil) return 2.4 * (1 + .35*pc.gen);
+  return KIND[pc.kind].thr * (1 + .5*pc.gen) * (pc.vol<4e-5 ? 1.4 : 1);
+}
+
+const tmpV = new CANNON.Vec3();
+function onCollide(pc, e){
+  if (pc.dead || pc.queued || pc.held) return;
+  const c = e.contact;
+  const s = Math.abs(c.getImpactVelocityAlongNormal());
+  const mine = c.bi === pc.body;
+  if (pc.thrown && !pc.hitShown && s > .8){ pc.hitShown = true; $('sImpact').textContent = Math.round(s*3.6); }
+  if (s > threshold(pc) && pc.gen < (pc.soil ? 2 : 4) && pc.vol > (KIND[pc.kind].grid ? 1.5e-6 : 5e-6)){
+    const pt = mine ? c.bi.position.vadd(c.ri) : c.bj.position.vadd(c.rj);
+    const nAway = mine ? c.ni.negate(tmpV) : c.ni;
+    pc.queued = true;
+    breakQueue.push({pc, speed:s, point:V3(pt.x,pt.y,pt.z), nAway:V3(nAway.x,nAway.y,nAway.z),
+      v:V3(pc.body.velocity.x,pc.body.velocity.y,pc.body.velocity.z), w:V3(pc.body.angularVelocity.x,pc.body.angularVelocity.y,pc.body.angularVelocity.z)});
+  } else if (s > 1.1){
+    const pt = mine ? c.bi.position.vadd(c.ri) : c.bj.position.vadd(c.rj);
+    playHit(pc.kind, s, pc.vol, pc.soil, V3(pt.x,pt.y,pt.z));
+    if (s > 3 && pc.vol > 2e-4 && (pc.soil || KIND[pc.kind].dust !== null)) puff(V3(pt.x,pt.y,pt.z), V3(0,1,0), pc.soil ? SOIL_DUST : KIND[pc.kind].dust, 3, s*.1);
+  }
+}
+
+// break a shell into shards: grow random regions over its (column × row) grid of cells
+function gridShatter(cells, hit, over, K){
+  const N = K.grid.N, wrap = K.grid.wrap, key = (i,j) => i+','+j, units = new Map();
+  for (const c of cells){ const kk=key(c.cell.i,c.cell.j); if (!units.has(kk)) units.set(kk,{i:c.cell.i,j:c.cell.j,parts:[]}); units.get(kk).parts.push(c); }
+  const U = [...units.values()];
+  const groups = [], owner = new Map();
+  if (over > 1.0){
+    const r = K.chip + Math.min(over,12)*.004;
+    for (const u of U) if (u.parts.some(p=>volCent(p)._c.distanceTo(hit) < r)){
+      owner.set(u, -1);
+      for (const p of u.parts) for (const sh of fracture(p, 2+(Math.random()*2|0), hit, null, 2e-7)) groups.push([sh]);
+    }
+  }
+  const free = U.filter(u=>!owner.has(u));
+  const k = clamp(Math.round(K.k[0] + over*K.k[1] + rand(0,3)), K.k[2], Math.min(K.k[3], free.length));
+  const out = [], front = [];
+  for (let g=0; g<k && free.length; g++){
+    let u, tries=0; do { u = free[(Math.random()*free.length)|0]; } while (owner.has(u) && tries++<20);
+    if (owner.has(u)) break;
+    owner.set(u, out.length); out.push([u]); front.push(u);
+  }
+  while (front.length){
+    const idx = (Math.random()*front.length)|0, u = front[idx];
+    const nbk = [[u.i+1,u.j],[u.i-1,u.j],[u.i,u.j+1],[u.i,u.j-1]].map(([a,b])=>{
+      if (wrap) a=(a+N)%N; return units.get(key(a,b)); }).filter(n=>n && !owner.has(n));
+    if (!nbk.length){ front.splice(idx,1); continue; }
+    const n = nbk[(Math.random()*nbk.length)|0];
+    owner.set(n, owner.get(u)); out[owner.get(u)].push(n); front.push(n);
+  }
+  for (const u of free) if (!owner.has(u)) out.push([u]);
+  for (const g of out){
+    const parts = g.flatMap(u=>u.parts);
+    // glass and glaze leave sharp splinters: sometimes slice a lone cell once more
+    if (g.length===1 && Math.random()<K.split){ for (const p of parts) for (const sh of fracture(p, 2, null, null, 2e-7)) groups.push([sh]); }
+    else groups.push(parts);
+  }
+  return groups;
+}
+// later breaks of a multi-cell shard: cut the cell set with a random plane
+function planeSplit(cells){
+  const cen = V3(0,0,0); cells.forEach(c=>cen.add(volCent(c)._c)); cen.multiplyScalar(1/cells.length);
+  for (let t=0;t<8;t++){
+    const n = randUnit(), A=[], B=[];
+    for (const c of cells) (n.dot(volCent(c)._c.clone().sub(cen))>0?A:B).push(c);
+    if (A.length && B.length) return [A,B];
+  }
+  return cells.map(c=>[c]);
+}
+
+function breakPiece(job){
+  const pc = job.pc; if (pc.dead) return;
+  const K = KIND[pc.kind];
+  const pos = V3(pc.body.position.x,pc.body.position.y,pc.body.position.z);
+  const quat = new THREE.Quaternion(pc.body.quaternion.x,pc.body.quaternion.y,pc.body.quaternion.z,pc.body.quaternion.w);
+  const inv = quat.clone().invert();
+  const hitLocal = job.point.clone().sub(pos).applyQuaternion(inv);
+  const over = job.speed - threshold(pc);
+  killPiece(pc);
+  if (pc.gen===0) broken++;
+
+  const shell = pc.parts.filter(p=>p.m!==SOIL), soilParts = pc.parts.filter(p=>p.m===SOIL);
+  const groups = [];   // each entry: list of parts that become one new body
+  if (K.grid && shell.length > 1){
+    for (const g of (pc.gen===0 ? gridShatter(shell, hitLocal, over, K) : planeSplit(shell))) groups.push(g);
+  } else {
+    for (const part of shell){
+      let n;
+      if (pc.gen===0){
+        if (pc.kind==='brick') n = clamp(Math.round(2 + over*1.1 + rand(0,2)), 2, 13);
+        else { const web = part.faces[4].inner; n = web ? clamp(Math.round(rand(0,1.6)+over*.3),1,3) : clamp(Math.round(2 + over*.9 + rand(0,2)),2,8); }
+      } else n = clamp(Math.round(2 + over*.5 + rand(0,1)), 2, K.grid ? 3 : 4);
+      // bricks most often snap across the long axis first
+      const bias = (pc.kind==='brick' && pc.gen===0) ? V3(2.2,0,0) : null;
+      for (const sh of (n>1 ? fracture(part, n, hitLocal, bias, K.grid ? 3e-7 : 0) : [part])) groups.push([sh]);
+    }
+  }
+  for (const sp of soilParts){
+    const n = pc.gen===0 ? clamp(Math.round(8 + over*.8 + rand(0,5)), 8, 18) : clamp(Math.round(2 + over*.4 + rand(0,2)), 2, 4);
+    for (const sh of fracture(sp, n, hitLocal, null)) groups.push([sh]);
+  }
+
+  let made = 0;
+  for (const g of groups){
+    const {parts, c} = recenterParts(g);
+    const isSoil = parts.every(p=>p.m===SOIL);
+    const fp = makePiece(pc.kind, parts, pc.gen+1, K.grid ? .9 : .82);
+    const wc = c.clone().applyQuaternion(quat).add(pos);
+    fp.body.position.set(wc.x,wc.y,wc.z);
+    fp.body.quaternion.set(quat.x,quat.y,quat.z,quat.w);
+    const r = wc.clone().sub(pos);
+    const radial = wc.clone().sub(job.point); const rl = radial.length() || 1; radial.multiplyScalar(1/rl);
+    const spread = isSoil ? .55 : 1;
+    const vel = job.v.clone().multiplyScalar(isSoil ? .4 : .28)
+      .add(job.w.clone().cross(r).multiplyScalar(.5))
+      .addScaledVector(job.nAway, job.speed*rand(.06,.18)*spread)
+      .addScaledVector(radial, (Math.max(0,over)*rand(.12,.35) + rand(.2,.8))*spread)
+      .add(V3(rand(-.3,.3),rand(0,.4),rand(-.3,.3)));
+    fp.body.velocity.set(vel.x,vel.y,vel.z);
+    const av = job.w.clone().multiplyScalar(.4).add(randUnit().multiplyScalar((rand(2,8)+over)*spread));
+    fp.body.angularVelocity.set(av.x,av.y,av.z);
+    fp.body.collisionFilterGroup = G_NEW; fp.body.collisionFilterMask = G_WORLD|G_OLD;
+    fp.newUntil = sim + .09;
+    syncMesh(fp);
+    addPiece(fp); made++;
+  }
+  if (shell.length && K.dust !== null) puff(job.point, job.nAway, K.dust, clamp(6 + made*2, 6, 30), 1 + over*.15);
+  if (soilParts.length) puff(job.point.clone().addScaledVector(job.nAway,.05), job.nAway, SOIL_DUST, pc.gen===0 ? 34 : 6, 1.2 + over*.12);
+  playBreak(pc.kind, clamp(job.speed/18,.2,1), pc.vol, made, shell.length>0, soilParts.length>0, job.point);
+  trimDebris();
+}
+
+let maxFrags = 360;
+function trimDebris(){
+  while (fragCount > maxFrags){
+    const old = pieces.find(p=>p.isFrag && !p.held);
+    if (!old) break; killPiece(old);
+  }
+}
+function syncMesh(pc){
+  pc.mesh.position.set(pc.body.position.x,pc.body.position.y,pc.body.position.z);
+  pc.mesh.quaternion.set(pc.body.quaternion.x,pc.body.quaternion.y,pc.body.quaternion.z,pc.body.quaternion.w);
+}
+
+/* ---------------- dust ---------------- */
+const dustTex = (()=>{ const c=makeCanvas(64,64), g=c.getContext('2d'); const gr=g.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0,'rgba(255,255,255,.9)'); gr.addColorStop(.45,'rgba(255,255,255,.35)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c); })();
+const dust = [];
+function puff(p, nrm, color, n, power){
+  for (let i=0;i<n;i++){
+    if (dust.length > 160){ const d=dust.shift(); scene.remove(d.s); d.s.material.dispose(); }
+    const m = new THREE.SpriteMaterial({map:dustTex, color, transparent:true, depthWrite:false, opacity:.5});
+    const s = new THREE.Sprite(m);
+    s.position.copy(p).add(V3(rand(-.05,.05),rand(-.03,.05),rand(-.05,.05)));
+    const v = nrm.clone().multiplyScalar(rand(.3,1.4)*power).add(randUnit().multiplyScalar(rand(.3,1.6)*power));
+    const sz = rand(.05,.14); s.scale.set(sz,sz,sz);
+    scene.add(s);
+    dust.push({s, v, life:0, max:rand(1.2,2.8), grow:rand(.25,.6), a0:rand(.3,.6)});
+  }
+}
+function updateDust(dt){
+  for (let i=dust.length-1;i>=0;i--){
+    const d = dust[i]; d.life += dt;
+    const k = d.life/d.max;
+    if (k>=1){ scene.remove(d.s); d.s.material.dispose(); dust.splice(i,1); continue; }
+    d.v.multiplyScalar(Math.exp(-3.2*dt)); d.v.y += .12*dt;
+    d.s.position.addScaledVector(d.v, dt);
+    if (d.s.position.y<.02) d.s.position.y=.02;
+    const sc = d.s.scale.x + d.grow*dt; d.s.scale.set(sc,sc,sc);
+    d.s.material.opacity = d.a0*(1-k)*(1-k);
+  }
+}
+
+/* ---------------- audio ---------------- */
+let AC = null, OUT = null, DEST = null, noiseBuf = null, soundOn = true, hitBudget = 0;
+// iPhone: let Web Audio play even when the ring/silent switch is on silent
+try{ if (navigator.audioSession) navigator.audioSession.type = 'playback'; }catch(e){}
+function initAudio(){
+  if (!AC){
+    try{
+      AC = new (window.AudioContext||window.webkitAudioContext)();
+      const len = Math.floor(AC.sampleRate*1.5); noiseBuf = AC.createBuffer(1,len,AC.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i=0;i<len;i++) d[i]=Math.random()*2-1;
+      // master chain: makeup gain into a limiter so impacts are loud but never clip
+      const comp = AC.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 6; comp.ratio.value = 8; comp.attack.value = .002; comp.release.value = .15;
+      OUT = AC.createGain(); OUT.gain.value = 3.6;
+      OUT.connect(comp); comp.connect(AC.destination);
+    }catch(e){ AC = null; }
+  }
+  if (!AC) return;
+  if (AC.state !== 'running') AC.resume().then(updateSoundLabel, ()=>{});
+  // a silent one-sample blip inside the gesture unlocks output on iOS
+  try{ const b = AC.createBuffer(1,1,AC.sampleRate), s = AC.createBufferSource(); s.buffer=b; s.connect(AC.destination); s.start(0); }catch(e){}
+  updateSoundLabel();
+}
+function updateSoundLabel(){
+  const b = document.getElementById('bSound'); if (!b) return;
+  b.textContent = !soundOn ? '音 OFF' : (AC && AC.state==='running') ? '音 ON' : '音 ON(タップで有効)';
+}
+['pointerdown','pointerup','touchend','click','keydown'].forEach(ev => window.addEventListener(ev, () => { if (soundOn) initAudio(); }, {capture:true, passive:true}));
+// each impact is placed in 3D so it comes from where it happened
+function spatial(pos){
+  if (!pos || !AC.createPanner) return null;
+  const p = AC.createPanner();
+  p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 3; p.rolloffFactor = .6; p.maxDistance = 60;
+  if (p.positionX){ p.positionX.value=pos.x; p.positionY.value=pos.y; p.positionZ.value=pos.z; } else p.setPosition(pos.x,pos.y,pos.z);
+  p.connect(OUT); return p;
+}
+function updateListener(){
+  if (!AC) return;
+  const L = AC.listener, e = camera.matrixWorld.elements;
+  const px=e[12], py=e[13], pz=e[14], fx=-e[8], fy=-e[9], fz=-e[10], ux=e[4], uy=e[5], uz=e[6];
+  try{
+    if (L.positionX){
+      L.positionX.value=px; L.positionY.value=py; L.positionZ.value=pz;
+      L.forwardX.value=fx; L.forwardY.value=fy; L.forwardZ.value=fz;
+      L.upX.value=ux; L.upY.value=uy; L.upZ.value=uz;
+    } else { L.setPosition(px,py,pz); L.setOrientation(fx,fy,fz,ux,uy,uz); }
+  }catch(err){}
+}
+function noiseBurst(t, dur, type, freq, q, gain){
+  const src = AC.createBufferSource(); src.buffer = noiseBuf; src.playbackRate.value = rand(.85,1.15);
+  const f = AC.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
+  const g = AC.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(gain,t+.002); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  src.connect(f); f.connect(g); g.connect(DEST||OUT);
+  src.start(t, rand(0,1)); src.stop(t+dur+.05);
+}
+function ping(t, f, dur, gain){
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type='sine'; o.frequency.value=f;
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(gain,t+.001); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g); g.connect(DEST||OUT); o.start(t); o.stop(t+dur+.02);
+}
+function playBreak(kind, k, vol, made, shell, soil, pos){
+  if (!AC || !soundOn) return;
+  DEST = spatial(pos);
+  try{ breakSound(kind, k, vol, made, shell, soil); } finally { DEST = null; }
+}
+function breakSound(kind, k, vol, made, shell, soil){
+  const t = AC.currentTime, K = KIND[kind], F = K.freq;
+  if (shell === undefined) shell = true;
+  if (shell){
+    noiseBurst(t, .09+k*.12, 'bandpass', F*rand(.85,1.2), 1.2, .55*k+.2);   // the crack
+    const snd = K.snd || 'stone';
+    if (snd==='glass'){
+      // bright shatter, then a long scatter of shards tinkling on asphalt
+      noiseBurst(t, .22+k*.2, 'highpass', 3200, .7, .5*k+.25);
+      noiseBurst(t, .08, 'lowpass', 500, .7, .25*k+.08);
+      for (let i=0;i<6;i++) ping(t+rand(0,.015), rand(3200,8500), rand(.08,.25), (.07+.1*k)*rand(.6,1));
+      for (let i=0;i<Math.min(22,made+6);i++){ const tt=t+rand(.05,.9); ping(tt, rand(3500,9500), rand(.03,.12), rand(.02,.07)); noiseBurst(tt, .02, 'highpass', 5000, .7, rand(.03,.08)); }
+      return finishSoil();
+    }
+    noiseBurst(t, .35+k*.3, 'lowpass', K.grid?650:420, .7, (K.grid?.3:.5)*k+.15);  // body thud
+    const crackles = Math.min(10, 2+made);
+    for (let i=0;i<crackles;i++) noiseBurst(t+rand(.005,.09), rand(.02,.06), 'bandpass', F*rand(1.2,2.6), 2.5, rand(.08,.25)*k+.04);
+    if (snd==='porcelain'){
+      // vitrified body rings longer and higher than terracotta
+      for (let i=0;i<5;i++) ping(t+rand(0,.02), rand(2200,6800), rand(.15,.45), (.08+.1*k)*rand(.6,1));
+      for (let i=0;i<Math.min(10,made+2);i++) ping(t+rand(.08,.5), rand(3000,7500), rand(.05,.15), rand(.03,.07));
+    } else if (K.grid){
+      // fired clay rings briefly as the shards separate, then tinkles as they land
+      for (let i=0;i<4;i++) ping(t+rand(0,.02), rand(K.freq*.55,K.freq*1.5), rand(.06,.18), (.09+.12*k)*rand(.6,1));
+      for (let i=0;i<Math.min(8,made);i++) ping(t+rand(.08,.35), rand(2600,6200), rand(.03,.07), rand(.03,.07));
+    } else {
+      const o = AC.createOscillator(), g = AC.createGain();
+      o.frequency.setValueAtTime(kind==='block'?95:140,t); o.frequency.exponentialRampToValueAtTime(40,t+.18);
+      g.gain.setValueAtTime(.45*k+.1,t); g.gain.exponentialRampToValueAtTime(.0001,t+.22);
+      o.connect(g); g.connect(DEST||OUT); o.start(t); o.stop(t+.25);
+    }
+  }
+  finishSoil();
+  function finishSoil(){
+    if (!soil) return;
+    noiseBurst(t, .28, 'lowpass', 260, .7, .5*k+.2);            // heavy wet thump
+    noiseBurst(t+.01, .45+k*.3, 'bandpass', 1100, .6, .18*k+.06); // scattering grit
+  }
+}
+function playHit(kind, s, vol, soil, pos){
+  if (!AC || !soundOn || hitBudget<=0) return; hitBudget--;
+  DEST = spatial(pos);
+  try{
+    const t = AC.currentTime, small = vol<6e-5;
+    const k = clamp(s/9,0,1) * (small ? .35 : .8);
+    if (soil){ noiseBurst(t, .06, 'lowpass', 500, .7, k*.5); return; }
+    noiseBurst(t, small?.035:.08, 'bandpass', (small?3800:KIND[kind].freq)*rand(.8,1.3), small?3:1.5, k*.6);
+    const snd = KIND[kind].snd;
+    if (snd==='glass') ping(t, rand(3000,7500), rand(.08,.2), k*.35);
+    else if (snd==='porcelain') ping(t, rand(2500,6000), rand(.1,.25), k*.3);
+    else if (snd==='clay') ping(t, rand(2400,6000), rand(.03,.08), k*.25);
+    else if (!small) noiseBurst(t, .15, 'lowpass', 300, .7, k*.5);
+  } finally { DEST = null; }
+}
+
+/* ---------------- aiming & throwing (screen) ---------------- */
+let kind = 'brick';
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2(0,0);
+let pointerIn = false, charging = false, chargeStart = 0, power = 0, cooldown = 0;
+const aim = {point:V3(0,1,0), normal:V3(0,0,1), ok:false};
+
+const reticle = new THREE.Mesh(new THREE.RingGeometry(.05,.068,40), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:.75, depthTest:false}));
+reticle.renderOrder = 10; scene.add(reticle);
+const trajN = 64;
+const trajGeo = new THREE.BufferGeometry(); trajGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(trajN*3),3));
+const traj = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({color:0xfff4e0, transparent:true, opacity:.4}));
+traj.frustumCulled = false; scene.add(traj);
+
+function updateAim(){
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects([wallMesh, groundMesh, backWall], false);
+  if (hits.length){
+    const h = hits[0]; aim.point.copy(h.point);
+    aim.normal.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+  } else { aim.point.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, 20); aim.normal.set(0,0,1); }
+  reticle.position.copy(aim.point).addScaledVector(aim.normal, .005);
+  reticle.lookAt(aim.point.clone().add(aim.normal));
+}
+function spawnPoint(){
+  camera.updateMatrixWorld();
+  const q = new THREE.Quaternion(); camera.getWorldQuaternion(q);
+  return V3(.28,-.3,-.45).applyQuaternion(q).add(V3().setFromMatrixPosition(camera.matrixWorld));
+}
+function launchVelocity(S, Tg, speed){
+  const d = Tg.clone().sub(S); const t = Math.max(.12, d.length()/speed);
+  return {v: d.multiplyScalar(1/t).add(V3(0, .5*9.81*t, 0)), t};
+}
+function powerSpeed(){ const K=KIND[kind]; return K.vmin + (K.vmax-K.vmin)*Math.pow(power, .9); }
+
+function throwNow(vGiven){
+  initAudio();
+  const S = spawnPoint();
+  const v = vGiven || launchVelocity(S, aim.point, powerSpeed()).v;
+  const off = V3(rand(-50,50),rand(-50,50),rand(-50,50));
+  const pc = makePiece(kind, partsFor(kind, off), 0, 1, true);
+  pc.body.position.set(S.x,S.y,S.z);
+  const yaw = Math.atan2(v.x, v.z);
+  const E = (x,y,z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ'));
+  const sv = clamp(v.length()/12, .4, 1.4);
+  let q, w;
+  if (kind==='plate'){
+    // frisbee: nearly flat, spinning about its own axis
+    q = E(rand(-.25,.1), yaw, rand(-.25,.25));
+    w = V3(0,1,0).applyQuaternion(q).multiplyScalar(rand(10,18)*(Math.random()<.5?-1:1));
+  } else if (kind==='bottle'){
+    // held by the neck, so it tumbles end over end
+    q = E(-Math.PI/2 + rand(-.4,.4), yaw, rand(-.2,.2));
+    w = V3(1,0,0).applyQuaternion(q).multiplyScalar(-rand(6,12)*sv).add(randUnit().multiplyScalar(rand(0,2)));
+  } else {
+    q = KIND[kind].grid && kind!=='kawara'
+      ? E(rand(-.5,.2), yaw + rand(0,6.3), rand(-.3,.3))
+      : E(rand(-.25,.25), yaw + Math.PI/2 + rand(-.3,.3), rand(-.2,.2));
+    const spin = (kind==='brick' ? 7 : kind==='block' ? 3 : kind==='kawara' ? 5 : 2.5) * sv;
+    w = V3(1,0,0).applyQuaternion(q).multiplyScalar(-rand(.3,1)*spin).add(randUnit().multiplyScalar(rand(0,spin*.4)));
+  }
+  pc.body.quaternion.set(q.x,q.y,q.z,q.w);
+  pc.body.velocity.set(v.x,v.y,v.z);
+  pc.body.angularVelocity.set(w.x,w.y,w.z);
+  pc.body.collisionFilterGroup = G_OLD; pc.body.collisionFilterMask = G_WORLD|G_OLD|G_NEW;
+  pc.thrown = true;
+  syncMesh(pc); addPiece(pc);
+  thrown++;
+  $('sSpeed').textContent = Math.round(v.length()*3.6);
+  $('sImpact').textContent = '…';
+  cooldown = .3;
+}
+
+/* ---- flick input: how fast the finger is moving at release sets the throw speed ---- */
+const FLICK_MOVE = 22;        // px of travel before a press counts as a flick
+let drag = null;              // active press: start point, recent samples
+function screenH(){ return canvas.getBoundingClientRect().height || window.innerHeight; }
+function flickVel(d){
+  const sm = d.samples, last = sm[sm.length-1];
+  let i = sm.length-1;
+  while (i>0 && last.t - sm[i-1].t <= 70) i--;          // window: last ~70 ms of travel
+  const first = sm[Math.max(0, Math.min(i, sm.length-2))];
+  const dt = Math.max(8, last.t - first.t)/1000;
+  const vx = (last.x-first.x)/dt, vy = (last.y-first.y)/dt;
+  return {vx, vy, speed:Math.hypot(vx,vy), x:last.x, y:last.y};
+}
+// screen-heights per second → 0..1 throw strength
+function flickStrength(pxPerSec){ return clamp((pxPerSec/screenH() - .7)/5.3, 0, 1); }
+function flickSpeed(k){ const K=KIND[kind]; const lo=K.vmin*.55; return lo + (K.vmax-lo)*Math.pow(k,.85); }
+function throwFlick(f){
+  const r = canvas.getBoundingClientRect(), H = r.height;
+  const len = f.speed || 1;
+  // aim along the flick: a point ahead of where the finger left the glass
+  const ax = f.x + f.vx/len*H*.32, ay = f.y + f.vy/len*H*.32;
+  ndc.set((ax-r.left)/r.width*2-1, -((ay-r.top)/r.height*2-1));
+  raycaster.setFromCamera(ndc, camera);
+  const S = spawnPoint();
+  const dir = raycaster.ray.at(14, V3()).sub(S).normalize();
+  const k = flickStrength(f.speed);
+  const v = dir.multiplyScalar(flickSpeed(k)).add(V3(0, .9 + (1-k)*1.2, 0));
+  power = k;
+  throwNow(v);
+}
+function pushSample(e){
+  const evs = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) drag.samples.push({x:ev.clientX, y:ev.clientY, t:ev.timeStamp || performance.now()});
+  if (drag.samples.length > 40) drag.samples.splice(0, drag.samples.length-40);
+  const l = drag.samples[drag.samples.length-1];
+  drag.moved = Math.max(drag.moved, Math.hypot(l.x-drag.x0, l.y-drag.y0));
+}
+canvas.addEventListener('pointermove', e => {
+  setNdc(e); pointerIn = e.pointerType==='mouse' || !!drag;
+  if (drag && e.pointerId===drag.id) pushSample(e);
+});
+canvas.addEventListener('pointerleave', () => { if (!drag) pointerIn = false; });
+canvas.addEventListener('pointerdown', e => {
+  initAudio(); setNdc(e); pointerIn = true;
+  if (vr.on || cooldown>0 || drag) return;
+  drag = {id:e.pointerId, x0:e.clientX, y0:e.clientY, moved:0, samples:[{x:e.clientX,y:e.clientY,t:e.timeStamp||performance.now()}]};
+  charging = true; chargeStart = performance.now(); power = 0;
+  try{ canvas.setPointerCapture(e.pointerId); }catch(err){}
+});
+canvas.addEventListener('pointerup', e => {
+  if (!drag || e.pointerId!==drag.id) return;
+  pushSample(e);
+  const d = drag; drag = null; charging = false;
+  if (d.moved > FLICK_MOVE) throwFlick(flickVel(d));
+  else { setNdc(e); updateAim(); throwNow(); }     // press-and-hold still works for mouse users
+  if (e.pointerType!=='mouse') pointerIn = false;
+  setTimeout(()=>{ if (!drag) power = 0; }, 450);
+});
+canvas.addEventListener('pointercancel', () => { drag = null; charging = false; power = 0; });
+function setNdc(e){ const r = canvas.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1, -((e.clientY-r.top)/r.height*2-1)); }
+
+/* hand-held preview */
+const hand = new THREE.Group(); camera.add(hand);
+let handMesh = null;
+function buildHand(){
+  if (handMesh){ hand.remove(handMesh); handMesh.geometry.dispose(); }
+  handMesh = new THREE.Mesh(partsGeometry(partsFor(kind, V3(3,7,1)), KIND[kind].tile), MATS[KIND[kind].mat]);
+  const HR = {pot:[.45,0,.12], potSoil:[.45,0,.12], plate:[.9,0,.15], bottle:[.25,0,-.35], kawara:[.6,.4,.1]}[kind] || [.35,.9,.1];
+  handMesh.rotation.set(HR[0],HR[1],HR[2]);
+  hand.add(handMesh);
+}
+buildHand();
+
+if (matchMedia('(hover: hover) and (pointer: fine)').matches)
+  $('hint').textContent = 'ドラッグして素早く離すと投げる。押し続けて離すと狙った場所へ投げる';
+const kindBtns = [...document.querySelectorAll('.pick button')];
+function setKind(k){
+  if (k === kind) return;
+  kind = k; kindBtns.forEach(b => b.setAttribute('aria-pressed', b.dataset.kind===k)); buildHand();
+  const b = kindBtns.find(b=>b.dataset.kind===k); if (b && b.scrollIntoView && !vr.on) b.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+kindBtns.forEach(b => b.onclick = () => setKind(b.dataset.kind));
+window.addEventListener('keydown', e => { const b = kindBtns[+e.key-1]; if (b) setKind(b.dataset.kind); });
+function clearAll(){ while (pieces.length) killPiece(pieces[0]); fragCount = 0; }
+function cycleDist(){ throwDist = throwDist===6 ? 3 : throwDist===3 ? 10 : 6; $('bDist').textContent = `距離 ${throwDist} m`; placeCamera(); }
+$('bClear').onclick = clearAll;
+$('bSound').onclick = () => { soundOn = !soundOn; initAudio(); updateSoundLabel(); if (soundOn) playBreak(kind, .6, 1e-3, 4); };
+$('bDist').onclick = cycleDist;
+
+/* ================= VR (WebXR) ================= */
+// a plywood bench on the right holds one of each item; grab one to get a fresh copy
+const bench = new THREE.Group(); rig.add(bench); bench.visible = false;
+const BENCH = {x:.66, top:.80, w:.56, len:1.82};
+const ply = toTex(plywoodTex(), true);
+const benchTop = new THREE.Mesh(new THREE.BoxGeometry(BENCH.w,.03,BENCH.len), new THREE.MeshStandardMaterial({map:ply, roughness:.85}));
+benchTop.position.set(BENCH.x, BENCH.top-.015, 0); benchTop.castShadow = benchTop.receiveShadow = true; bench.add(benchTop);
+const steel = new THREE.MeshStandardMaterial({color:0x3d4246, roughness:.6, metalness:.6});
+for (const sx of [-1,1]) for (const sz of [-1,1]){
+  const leg = new THREE.Mesh(new THREE.BoxGeometry(.04,BENCH.top-.03,.04), steel);
+  leg.position.set(BENCH.x+sx*(BENCH.w/2-.05), (BENCH.top-.03)/2, sz*(BENCH.len/2-.08)); leg.castShadow = true; bench.add(leg);
+}
+const apron = new THREE.Mesh(new THREE.BoxGeometry(.018,.09,BENCH.len), new THREE.MeshStandardMaterial({color:0x6b4a2b, roughness:.8}));
+apron.position.set(BENCH.x-BENCH.w/2+.009, BENCH.top-.075, 0); bench.add(apron);
+function labelTex(a, b){
+  const c = makeCanvas(320,110), g = c.getContext('2d');
+  g.fillStyle = '#f1e9d8'; g.fillRect(0,0,320,110);
+  g.fillStyle = '#1d1712'; g.font = '700 44px "Zen Kaku Gothic New", sans-serif'; g.fillText(a, 14, 54);
+  g.fillStyle = '#6b5f50'; g.font = '500 30px "IBM Plex Mono", monospace'; g.fillText(b, 14, 94);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+}
+const benchItems = [];
+function buildBench(){
+  const order = ['brick','block','bottle','pot','potSoil','plate','kawara'];
+  const geos = order.map(k => { const g = partsGeometry(partsFor(k, V3(5,3,1)), KIND[k].tile); g.computeBoundingBox(); return g; });
+  let z = -BENCH.len/2 + .27;      // the end toward the wall holds the two push buttons
+  order.forEach((k,i) => {
+    const g = geos[i], bb = g.boundingBox, d = bb.max.z-bb.min.z;
+    const mesh = new THREE.Mesh(g, MATS[KIND[k].mat]);
+    const cz = z + d/2;
+    mesh.position.set(BENCH.x - (bb.max.x+bb.min.x)/2, BENCH.top - bb.min.y + .001, cz - (bb.max.z+bb.min.z)/2);
+    mesh.castShadow = true; bench.add(mesh);
+    const lab = new THREE.Mesh(new THREE.PlaneGeometry(.15,.052), new THREE.MeshBasicMaterial({map:labelTex(KNAME[k], KSUB[k]), toneMapped:false}));
+    lab.position.set(BENCH.x-BENCH.w/2-.001, BENCH.top-.072, cz); lab.rotation.y = -Math.PI/2; bench.add(lab);
+    benchItems.push({kind:k, mesh, center:V3(BENCH.x, BENCH.top+(bb.max.y-bb.min.y)/2, cz), r:Math.max(.09, Math.min(.17, d/2+.04))});
+    z += d + .035;
+  });
+}
+buildBench();
+// two mushroom buttons at the wall end of the bench: poke them with a finger or a controller
+function flatLabel(text, col){
+  const c = makeCanvas(256,96), g = c.getContext('2d');
+  g.fillStyle = '#f1e9d8'; g.fillRect(0,0,256,96);
+  g.fillStyle = col; g.fillRect(0,0,14,96);
+  g.fillStyle = '#1d1712'; g.font = '700 50px "Zen Kaku Gothic New", sans-serif'; g.fillText(text, 30, 66);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(.12,.045), new THREE.MeshBasicMaterial({map:t, toneMapped:false}));
+  m.rotation.order = 'YXZ'; m.rotation.set(-Math.PI/2, -Math.PI/2, 0);
+  return m;
+}
+const BTNS = [
+  {label:'距離', color:0xe0b020, css:'#e0b020', z:-BENCH.len/2+.07, act:()=>cycleDist()},
+  {label:'片付け', color:0xc8321e, css:'#c8321e', z:-BENCH.len/2+.19, act:()=>clearAll()}
+];
+for (const b of BTNS){
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(.045,.05,.022,24), steel);
+  base.position.set(BENCH.x+.04, BENCH.top+.011, b.z); bench.add(base);
+  b.cap = new THREE.Mesh(new THREE.CylinderGeometry(.036,.036,.024,24), new THREE.MeshStandardMaterial({color:b.color, roughness:.35}));
+  b.cap.position.set(BENCH.x+.04, BENCH.top+.034, b.z); b.cap.castShadow = true; bench.add(b.cap);
+  const lab = flatLabel(b.label, b.css); lab.position.set(BENCH.x-.13, BENCH.top+.001, b.z); bench.add(lab);
+  b.down = false; b.cool = 0;
+}
+function pokeButtons(points){
+  for (const b of BTNS){
+    const c = bench.localToWorld(V3(BENCH.x+.04, BENCH.top+.03, b.z));
+    let hit = null;
+    for (const pt of points){
+      if (Math.hypot(pt.p.x-c.x, pt.p.z-c.z) < .05 && pt.p.y < c.y+.035 && pt.p.y > c.y-.05){ hit = pt; break; }
+    }
+    if (hit && !b.down && sim > b.cool){ b.act(); b.cool = sim + .8; if (hit.h) buzz(hit.h, .5, 30); playHit('brick', 3, 1e-3, false, c); }
+    b.down = !!hit;
+    b.cap.position.y = BENCH.top + (b.down ? .022 : .034);
+  }
+}
+// the bench is solid only in VR, so released items can rest on it
+benchBody = staticBody(new CANNON.Box(new CANNON.Vec3(BENCH.w/2,.015,BENCH.len/2)), V3(0,0,0));
+benchBody.collisionFilterGroup = 0;
+function placeBenchBody(){ if (!benchBody) return; benchBody.position.set(rig.position.x+BENCH.x, BENCH.top-.015, rig.position.z); }
+placeBenchBody();
+
+// floating scoreboard beside the bench
+const panelCv = makeCanvas(1024,420), panelTex = new THREE.CanvasTexture(panelCv); panelTex.encoding = THREE.sRGBEncoding;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(.62,.254), new THREE.MeshBasicMaterial({map:panelTex, transparent:true, toneMapped:false}));
+panel.position.set(.62, 1.38, -1.0); panel.rotation.y = -.42; panel.visible = false; rig.add(panel);
+let panelKey = '', panelAt = 0;
+function drawPanel(now){
+  if (now - panelAt < 200) return;
+  const vals = ['sThrown','sBroken','sSpeed','sImpact'].map(id => $(id).textContent);
+  const key = vals.join('|') + kind + throwDist;
+  if (key === panelKey) return;
+  panelKey = key; panelAt = now;
+  const g = panelCv.getContext('2d'), W = 1024, H = 420;
+  g.clearRect(0,0,W,H);
+  g.fillStyle = 'rgba(24,23,21,.86)'; g.beginPath();
+  if (g.roundRect) g.roundRect(0,0,W,H,28); else g.rect(0,0,W,H); g.fill();
+  const labs = ['投げた','割れた','初速 km/h','衝撃 km/h'];
+  vals.forEach((v,i) => {
+    const x = 40 + i*246;
+    g.fillStyle = '#f2ece1'; g.font = '500 84px "IBM Plex Mono", monospace'; g.fillText(v, x, 118);
+    g.fillStyle = '#b9b1a3'; g.font = '700 30px "Zen Kaku Gothic New", sans-serif'; g.fillText(labs[i], x, 162);
+  });
+  g.fillStyle = '#e8792f'; g.fillRect(40, 196, W-80, 4);
+  g.fillStyle = '#f2ece1'; g.font = '700 40px "Zen Kaku Gothic New", sans-serif';
+  g.fillText(`次に持つもの:${KNAME[kind]}   距離 ${throwDist} m`, 40, 262);
+  g.fillStyle = '#b9b1a3'; g.font = '500 30px "Zen Kaku Gothic New", sans-serif';
+  g.fillText('コントローラー:グリップかトリガーで持つ → 振って離す', 40, 312);
+  g.fillText('素手:握って持つ → 振って手を開く   台の端のボタン:距離・片付け', 40, 356);
+  g.fillText('スティック左右:持つものを変える  A/X:距離  B/Y:片付け', 40, 400);
+  panelTex.needsUpdate = true;
+}
+
+// controllers
+const ctrlMat = new THREE.MeshStandardMaterial({color:0x2b2d30, roughness:.5, metalness:.2});
+const ringMat = new THREE.MeshStandardMaterial({color:0x55595e, roughness:.4, metalness:.3});
+function controllerModel(){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.017,.021,.11,16), ctrlMat);
+  body.rotation.x = Math.PI/2 - .3; body.position.set(0,-.01,.03); g.add(body);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.04,.006,8,32), ringMat);
+  ring.position.set(0,.02,-.045); ring.rotation.x = .9; g.add(ring);
+  return g;
+}
+// bare hands: joints as spheres, bones as capsules between them
+const skinMat = new THREE.MeshStandardMaterial({color:0xd3ae92, roughness:.7});
+const FINGER_CHAINS = [
+  ['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip'],
+  ...['index-finger','middle-finger','ring-finger','pinky-finger'].map(f => ['wrist',f+'-metacarpal',f+'-phalanx-proximal',f+'-phalanx-intermediate',f+'-phalanx-distal',f+'-tip'])
+];
+const HAND_BONES = [];
+for (const ch of FINGER_CHAINS) for (let i=1;i<ch.length;i++) HAND_BONES.push([ch[i-1], ch[i]]);
+HAND_BONES.push(['index-finger-phalanx-proximal','middle-finger-phalanx-proximal'], ['middle-finger-phalanx-proximal','ring-finger-phalanx-proximal'], ['ring-finger-phalanx-proximal','pinky-finger-phalanx-proximal'], ['thumb-metacarpal','index-finger-metacarpal']);
+const HAND_JOINTS = [...new Set(FINGER_CHAINS.flat())];
+const sphGeo = new THREE.SphereGeometry(1,12,8), cylGeo = new THREE.CylinderGeometry(1,1,1,10);
+function handVisual(){
+  const g = new THREE.Group(); g.visible = false;
+  const sph = {}, bon = [];
+  for (const n of HAND_JOINTS){ const m = new THREE.Mesh(sphGeo, skinMat); sph[n] = m; g.add(m); }
+  for (const pr of HAND_BONES){ const m = new THREE.Mesh(cylGeo, skinMat); bon.push([pr[0], pr[1], m]); g.add(m); }
+  return {g, sph, bon};
+}
+const UPV = V3(0,1,0), _d = V3();
+function drawHand(h){
+  const J = h.handG.joints;
+  for (const n of HAND_JOINTS){ const j = J[n], m = h.vis.sph[n]; if (!j){ m.visible = false; continue; } m.visible = true; m.position.copy(j.position); m.scale.setScalar(j.jointRadius || .008); }
+  for (const [a,b,m] of h.vis.bon){
+    const A = J[a], B = J[b]; if (!A || !B){ m.visible = false; continue; }
+    m.visible = true;
+    const len = A.position.distanceTo(B.position); _d.subVectors(B.position, A.position).normalize();
+    m.position.copy(A.position).add(B.position).multiplyScalar(.5);
+    m.quaternion.setFromUnitVectors(UPV, _d);
+    const r = Math.min(A.jointRadius || .008, B.jointRadius || .008) * .95;
+    m.scale.set(r, len, r);
+  }
+}
+// read the hand: palm frame for holding, how curled the fingers are, and pinch
+const HAND_NEED = ['wrist','index-finger-phalanx-proximal','middle-finger-phalanx-proximal','pinky-finger-phalanx-proximal','thumb-tip','index-finger-tip','middle-finger-tip','ring-finger-tip','pinky-finger-tip'];
+function updateHand(h){
+  const J = h.handG.joints;
+  const ok = HAND_NEED.every(n => J[n] && J[n].visible);
+  h.vis.g.visible = ok;
+  h.tracked = ok;
+  if (!ok) return;
+  drawHand(h);
+  const P = n => J[n].position;
+  const wr = P('wrist'), mid = P('middle-finger-phalanx-proximal'), idx = P('index-finger-phalanx-proximal'), pky = P('pinky-finger-phalanx-proximal');
+  const fd = mid.clone().sub(wr); const L = Math.max(.05, fd.length()); fd.normalize();
+  const pn = idx.clone().sub(wr).cross(pky.clone().sub(wr)).normalize();
+  if (h.src && h.src.handedness === 'left') pn.negate();          // pn now points out of the palm
+  const palm = wr.clone().lerp(mid, .55);
+  let curl = 0; for (const t of ['index-finger-tip','middle-finger-tip','ring-finger-tip','pinky-finger-tip']) curl += P(t).distanceTo(palm);
+  curl /= 4*L;                                                     // ≈1.3 open hand, ≈0.5 fist
+  const pinch = P('thumb-tip').distanceTo(P('index-finger-tip'));
+  const z = fd.clone().negate(), y = pn.clone().negate();
+  y.addScaledVector(z, -y.dot(z)).normalize();
+  const x = y.clone().cross(z);
+  h.hloc.makeBasis(x, y, z).setPosition(palm.clone().addScaledVector(pn, .02));
+  h.hmat.multiplyMatrices(rig.matrixWorld, h.hloc);
+  h.tip = rig.localToWorld(P('index-finger-tip').clone());
+  // grab when the fingers close (or a firm pinch); let go when the hand opens
+  const closedNow = curl < .88 || pinch < .02;
+  const openNow = curl > 1.08 && pinch > .04;
+  if (!h.closed && closedNow){ h.closed = true; grab(h, 'hand'); }
+  else if (h.closed && openNow){ h.closed = false; release(h, 'hand'); }
+}
+function gripMatrix(h){ return h.isHand ? h.hmat : h.grip.matrixWorld; }
+
+// how each fresh item sits in the hand (grip space: -Z forward, +Y up)
+const HOLD = {
+  brick:  {p:[0,-.01,-.02],  r:[0,0,0]},
+  block:  {p:[0,-.085,-.03], r:[0,0,0]},
+  pot:    {p:[0,-.075,-.07], r:[0,0,0]},
+  potSoil:{p:[0,-.075,-.07], r:[0,0,0]},
+  kawara: {p:[0,-.01,-.15],  r:[0,0,0]},
+  bottle: {p:[0,-.105,0],    r:[0,0,0]},
+  plate:  {p:[0,-.005,-.095],r:[0,0,0]}
+};
+const ctrls = [0,1].map(i => {
+  const ray = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
+  rig.add(ray); rig.add(grip);
+  const handG = renderer.xr.getHand(i); rig.add(handG);
+  const h = {i, ray, grip, handG, src:null, isHand:false, held:null, via:null, off:new THREE.Matrix4(), hist:[], pa:false, pb:false, sx:false,
+             hmat:new THREE.Matrix4(), hloc:new THREE.Matrix4(), closed:false, lost:0, tracked:false};
+  const model = controllerModel(); grip.add(model); h.model = model;
+  h.vis = handVisual(); rig.add(h.vis.g);
+  ray.addEventListener('connected', e => { h.src = e.data; h.isHand = !!e.data.hand; model.visible = !h.isHand; h.closed = false; h.lost = 0; });
+  ray.addEventListener('disconnected', () => { release(h); h.src = null; h.isHand = false; h.vis.g.visible = false; });
+  // bare hands are read from the finger joints instead (see updateHand), so their select events are ignored
+  ray.addEventListener('squeezestart', () => { if (!h.isHand) grab(h, 'squeeze'); });
+  ray.addEventListener('squeezeend',   () => { if (!h.isHand) release(h, 'squeeze'); });
+  ray.addEventListener('selectstart',  () => { if (!h.isHand) grab(h, 'select'); });
+  ray.addEventListener('selectend',    () => { if (!h.isHand) release(h, 'select'); });
+  return h;
+});
+const _p = V3(), _q = new THREE.Quaternion(), _s = V3(), _m = new THREE.Matrix4();
+function gripPos(h){ return V3().setFromMatrixPosition(gripMatrix(h)); }
+function nearBench(gp){
+  let best = null, bd = Infinity;
+  for (const it of benchItems){
+    const c = it.center.clone().applyMatrix4(bench.matrixWorld), d = c.distanceTo(gp);
+    if (d < it.r && d < bd){ bd = d; best = it; }
+  }
+  return best;
+}
+function nearPiece(gp){
+  let best = null, bd = Infinity;
+  for (const pc of pieces){
+    if (pc.dead || pc.queued) continue;
+    const r = .06 + Math.min(.14, pc.mesh.geometry.boundingSphere.radius*.6);
+    const d = pc.mesh.position.distanceTo(gp);
+    if (d < r && d < bd){ bd = d; best = pc; }
+  }
+  return best;
+}
+function buzz(h, a, ms){
+  try{ const ha = h.src && h.src.gamepad && h.src.gamepad.hapticActuators; if (ha && ha[0]) ha[0].pulse(clamp(a,0,1), ms); }catch(e){}
+}
+function grab(h, via){
+  if (!vr.on || h.held || !h.src) return;
+  if (h.isHand && !h.tracked) return;
+  initAudio();
+  rig.updateMatrixWorld(true);
+  const gp = gripPos(h);
+  const it = nearBench(gp);
+  let pc = null;
+  if (!it) pc = nearPiece(gp);
+  if (pc){
+    // pick up something already in the yard (or take it from the other hand)
+    if (pc.held) { pc.held.held = null; }
+    removeBody(pc.body);
+    _m.compose(pc.mesh.position, pc.mesh.quaternion, V3(1,1,1));
+    h.off.copy(gripMatrix(h)).invert().multiply(_m);
+  } else {
+    const k = it ? it.kind : kind;
+    if (it) setKind(k);
+    pc = makePiece(k, partsFor(k, V3(rand(-50,50),rand(-50,50),rand(-50,50))), 0, 1, true);
+    pieces.push(pc);
+    if (it){
+      // lift a fresh copy from exactly where the one on the bench sits, so it stays where your hand closed on it
+      it.mesh.scale.setScalar(1); it.mesh.updateMatrixWorld(true);
+      it.mesh.matrixWorld.decompose(_p, _q, _s); _m.compose(_p, _q, V3(1,1,1));
+      h.off.copy(gripMatrix(h)).invert().multiply(_m);
+    } else {
+      const H = HOLD[k], hp = V3(...H.p);
+      if (h.isHand) hp.y -= .025;        // a palm is thicker than a controller's grip point
+      h.off.compose(hp, new THREE.Quaternion().setFromEuler(new THREE.Euler(...H.r)), V3(1,1,1));
+    }
+  }
+  pc.held = h; pc.thrown = false; h.held = pc; h.via = via; h.hist = [];
+  followHand(h, performance.now());
+  buzz(h, .3 + .5*clamp(pc.body.mass/12,0,1), 40);
+}
+function followHand(h, now){
+  _m.multiplyMatrices(gripMatrix(h), h.off); _m.decompose(_p, _q, _s);
+  const mesh = h.held.mesh; mesh.position.copy(_p); mesh.quaternion.copy(_q);
+  h.hist.push({t:now, p:_p.clone(), q:_q.clone()});
+  if (h.hist.length > 20) h.hist.shift();
+}
+// hand speed at release: the fastest moment of the last ~150 ms of the swing,
+// so letting go a frame late (as everyone does in VR) still throws at full speed
+function releaseVel(hs){
+  if (hs.length < 3) return {v:V3(), w:V3()};
+  const tEnd = hs[hs.length-1].t;
+  let i0 = hs.length-1; while (i0 > 0 && tEnd - hs[i0-1].t <= 150) i0--;
+  const S = hs.slice(Math.max(0, Math.min(i0, hs.length-3)));
+  const vs = [];
+  for (let i=1;i<S.length;i++){
+    const dt = Math.max(.004, (S[i].t-S[i-1].t)/1000);
+    vs.push({v:S[i].p.clone().sub(S[i-1].p).multiplyScalar(1/dt), a:S[i-1], b:S[i]});
+  }
+  let k = 0; vs.forEach((x,i) => { if (x.v.lengthSq() > vs[k].v.lengthSq()) k = i; });
+  const lo = Math.max(0,k-1), hi = Math.min(vs.length-1,k+1);
+  const v = V3(); for (let i=lo;i<=hi;i++) v.add(vs[i].v); v.multiplyScalar(1/(hi-lo+1));
+  const a = vs[lo].a, b = vs[hi].b, dtq = Math.max(.008, (b.t-a.t)/1000);
+  const dq = b.q.clone().multiply(a.q.clone().invert());
+  if (dq.w < 0){ dq.x=-dq.x; dq.y=-dq.y; dq.z=-dq.z; dq.w=-dq.w; }
+  const ang = 2*Math.acos(clamp(dq.w,-1,1)), sn = Math.sqrt(Math.max(0,1-dq.w*dq.w));
+  const w = sn > 1e-6 ? V3(dq.x/sn, dq.y/sn, dq.z/sn).multiplyScalar(ang/dtq) : V3();
+  if (w.length() > 45) w.setLength(45);
+  return {v, w};
+}
+const THROW_GAIN = 1.2;   // controllers weigh nothing, so arms swing a little slow; this makes up for it
+function release(h, via){
+  const pc = h.held;
+  if (!pc || (via && h.via !== via)) return;
+  h.held = null; pc.held = null;
+  if (pc.dead) return;
+  const {v, w} = releaseVel(h.hist);
+  v.multiplyScalar(THROW_GAIN);
+  // nobody throws a 12 kg block like a baseball: cap release speed by what the item allows
+  const cap = pc.gen === 0 ? KIND[pc.kind].vmax : 26;
+  if (v.length() > cap) v.setLength(cap);
+  const b = pc.body;
+  b.position.set(pc.mesh.position.x, pc.mesh.position.y, pc.mesh.position.z);
+  b.quaternion.set(pc.mesh.quaternion.x, pc.mesh.quaternion.y, pc.mesh.quaternion.z, pc.mesh.quaternion.w);
+  b.velocity.set(v.x, v.y, v.z); b.angularVelocity.set(w.x, w.y, w.z);
+  b.collisionFilterGroup = G_OLD; b.collisionFilterMask = G_WORLD|G_OLD|G_NEW;
+  pc.queued = false;
+  if (!inWorld(b)) world.addBody(b);
+  b.wakeUp();
+  if (v.length() > 2){
+    pc.thrown = true; pc.hitShown = false; thrown++;
+    $('sSpeed').textContent = Math.round(v.length()*3.6); $('sImpact').textContent = '…';
+  }
+  buzz(h, .12, 15);
+}
+function pollButtons(h){
+  const gp = h.src && h.src.gamepad; if (!gp) return;
+  const pr = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+  const a = pr(4), b = pr(5);
+  if (a && !h.pa) cycleDist();
+  if (b && !h.pb) clearAll();
+  h.pa = a; h.pb = b;
+  const ax = gp.axes[2] || 0;
+  if (Math.abs(ax) > .7 && !h.sx){ h.sx = true; const i = KLIST.indexOf(kind); setKind(KLIST[(i + (ax>0?1:-1) + KLIST.length) % KLIST.length]); buzz(h,.15,12); }
+  else if (Math.abs(ax) < .3) h.sx = false;
+}
+function updateVR(now){
+  rig.updateMatrixWorld(true);
+  for (const it of benchItems) it.mesh.scale.setScalar(1);
+  const pokers = [];
+  for (const h of ctrls){
+    if (!h.src){ h.vis.g.visible = false; continue; }
+    if (h.isHand){
+      updateHand(h);
+      if (!h.tracked){
+        // fast throws can outrun hand tracking: if it drops out mid-swing, let go with the speed seen just before
+        if (h.held && ++h.lost >= 2){ h.closed = false; release(h); }
+        continue;
+      }
+      h.lost = 0;
+      if (h.tip) pokers.push({p:h.tip, h});
+    } else {
+      h.vis.g.visible = false;
+      pollButtons(h);
+      pokers.push({p:gripPos(h), h});
+    }
+    if (h.held) followHand(h, now);
+    else { const it = nearBench(gripPos(h)); if (it) it.mesh.scale.setScalar(1.08); }
+  }
+  pokeButtons(pokers);
+  drawPanel(now);
+}
+
+function showVrMsg(text){ $('vrMsgB').textContent = text; $('vrMsg').hidden = false; }
+$('vrMsgClose').onclick = () => { $('vrMsg').hidden = true; };
+async function enterVR(){
+  initAudio();
+  if (!navigator.xr){
+    showVrMsg('このブラウザ(またはこの表示)ではVR機能が使えません。claude.aiの中に表示されたページではVRが許可されていないことがあります。VR対応ファイルをMeta Questのブラウザで直接開いてください。');
+    return;
+  }
+  try{
+    const session = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor','bounded-floor','hand-tracking']});
+    session.addEventListener('end', onVREnd);
+    await renderer.xr.setSession(session);
+    onVRStart();
+  }catch(err){
+    showVrMsg('VRの開始が拒否されました(' + (err && err.name || 'エラー') + ')。claude.aiの中に表示されたページではVRが許可されていないことがあります。VR対応ファイルをMeta Questのブラウザで直接開いてください。');
+  }
+}
+function setShadowSize(n){
+  sun.shadow.mapSize.set(n,n);
+  if (sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map = null; }
+}
+function onVRStart(){
+  vr.on = true;
+  bench.visible = panel.visible = true;
+  benchBody.collisionFilterGroup = G_WORLD;
+  maxFrags = 240; setShadowSize(1024);
+  if (renderer.xr.setFoveation) renderer.xr.setFoveation(1);
+  panelKey = ''; drag = null; charging = false; power = 0;
+  document.body.classList.add('in-vr');
+}
+function onVREnd(){
+  for (const h of ctrls){ release(h); h.closed = false; h.vis.g.visible = false; }
+  vr.on = false;
+  bench.visible = panel.visible = false;
+  benchBody.collisionFilterGroup = 0;
+  maxFrags = 360; setShadowSize(2048);
+  placeCamera(); resize();
+}
+$('bVR').onclick = enterVR;
+(function offerVR(){
+  const isHeadset = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+  if (isHeadset) $('bVR').hidden = false;
+  if (navigator.xr && navigator.xr.isSessionSupported){
+    navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) $('bVR').hidden = false; }).catch(()=>{});
+  }
+})();
+
+/* ---------------- loop ---------------- */
+function resize(){
+  if (renderer.xr.isPresenting) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize); resize();
+
+let last = performance.now();
+function frame(now){
+  const dt = clamp((now-last)/1000, 0, .05); last = now;
+  sim += dt; hitBudget = Math.min(8, hitBudget + dt*60);
+  if (cooldown>0) cooldown -= dt;
+
+  if (vr.on) updateVR(now);
+
+  world.step(1/120, dt, 8);
+  while (breakQueue.length) breakPiece(breakQueue.shift());
+
+  for (let i=pieces.length-1;i>=0;i--){
+    const pc = pieces[i];
+    if (pc.held) continue;
+    if (pc.newUntil && sim > pc.newUntil){ pc.body.collisionFilterGroup = G_OLD; pc.body.collisionFilterMask = G_WORLD|G_OLD|G_NEW; pc.newUntil = 0; }
+    if (pc.body.position.y < -3 || Math.abs(pc.body.position.x) > 30 || pc.body.position.z > 25) { killPiece(pc); continue; }
+    if (pc.body.sleepState !== CANNON.Body.SLEEPING) syncMesh(pc);
+  }
+  updateDust(dt);
+  updateListener();
+
+  if (vr.on){
+    reticle.visible = traj.visible = hand.visible = false;
+  } else {
+    const flicking = drag && drag.moved > FLICK_MOVE;
+    if (flicking) power = flickStrength(flickVel(drag).speed);
+    else if (charging) power = Math.min(1, (now-chargeStart)/1100);
+    $('meter').style.width = (power*100).toFixed(1)+'%';
+
+    const showAim = (pointerIn || charging) && !flicking;
+    reticle.visible = showAim;
+    if (showAim) updateAim();
+    traj.visible = charging && !flicking;
+    if (traj.visible){
+      const S = spawnPoint(), {v,t} = launchVelocity(S, aim.point, powerSpeed());
+      const arr = trajGeo.attributes.position.array;
+      for (let i=0;i<trajN;i++){ const tt = t*i/(trajN-1);
+        arr[i*3]=S.x+v.x*tt; arr[i*3+1]=S.y+v.y*tt-4.905*tt*tt; arr[i*3+2]=S.z+v.z*tt; }
+      trajGeo.attributes.position.needsUpdate = true;
+    }
+    const hx = .3*Math.min(1, camera.aspect);
+    hand.visible = cooldown <= 0;
+    const big = kind!=='brick';
+    hand.position.set(hx + power*.05, (big?-.36:-.3) + power*.04, (big?-.72:-.55) + power*.16);
+    hand.rotation.set(-power*.5, 0, -power*.15);
+  }
+
+  $('sThrown').textContent = thrown; $('sBroken').textContent = broken; $('sFrag').textContent = fragCount;
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+})();
+</script>
+</body>
+</html>
