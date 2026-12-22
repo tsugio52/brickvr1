@@ -1412,9 +1412,15 @@ const HAND_NEED = ['wrist','index-finger-phalanx-proximal','middle-finger-phalan
 function updateHand(h){
   const J = h.handG.joints;
   const ok = HAND_NEED.every(n => J[n] && J[n].visible);
-  h.vis.g.visible = ok;
   h.tracked = ok;
-  if (!ok) return;
+  if (!ok){
+    // keep showing the last pose briefly: a fist hides the fingers and tracking blinks out for a moment
+    if (h.lostAt === undefined) h.lostAt = performance.now();
+    h.vis.g.visible = performance.now() - h.lostAt < 400;
+    return;
+  }
+  h.lostAt = undefined;
+  h.vis.g.visible = true;
   drawHand(h);
   const P = n => J[n].position;
   const wr = P('wrist'), mid = P('middle-finger-phalanx-proximal'), idx = P('index-finger-phalanx-proximal'), pky = P('pinky-finger-phalanx-proximal');
@@ -1432,13 +1438,15 @@ function updateHand(h){
   h.hmat.multiplyMatrices(rig.matrixWorld, h.hloc);
   h.tip = rig.localToWorld(P('index-finger-tip').clone());
   // grab when the fingers close (or a firm pinch); let go when the hand opens
-  if (!h.closed && (curl < .88 || pinch < .02)){
-    h.closed = true; h.byPinch = !(curl < .88); h.minCurl = curl; grab(h, 'hand');
+  h.curl = curl;
+  if (!h.closed && (curl < .95 || pinch < .025)){
+    h.closed = true; h.byPinch = !(curl < .95); h.minCurl = curl; h.openN = 0; grab(h, 'hand');
   } else if (h.closed){
-    // let go as soon as the fingers start to open, not only when the hand is wide open
+    // let go once the fingers clearly open from the tightest grip seen, two frames in a row
     h.minCurl = Math.min(h.minCurl, curl);
-    const opened = h.byPinch ? pinch > .035 : (curl > .98 || curl - h.minCurl > .2);
-    if (opened){ h.closed = false; release(h, 'hand'); }
+    const opened = h.byPinch ? pinch > .045 : curl > clamp(h.minCurl + .28, .78, 1.12);
+    h.openN = opened ? h.openN + 1 : 0;
+    if (h.openN >= 2){ h.closed = false; release(h, 'hand'); }
   }
 }
 function gripMatrix(h){ return h.isHand ? h.hmat : h.grip.matrixWorld; }
@@ -1468,24 +1476,37 @@ const ctrls = [0,1].map(i => {
 });
 const _p = V3(), _q = new THREE.Quaternion(), _s = V3(), _m = new THREE.Matrix4();
 function gripPos(h){ return V3().setFromMatrixPosition(gripMatrix(h)); }
-function nearBench(gp){
+function grabPoints(h){
+  const pts = [gripPos(h)];
+  if (h.isHand){
+    const J = h.handG.joints;
+    for (const n of ['thumb-tip','index-finger-tip','middle-finger-tip']) if (J[n]) pts.push(rig.localToWorld(J[n].position.clone()));
+  }
+  return pts;
+}
+function nearBench(pts, extra){
   let best = null, bd = Infinity;
   for (const it of benchItems){
-    const c = it.center.clone().applyMatrix4(bench.matrixWorld), d = c.distanceTo(gp);
-    if (d < it.r && d < bd){ bd = d; best = it; }
+    const c = it.center.clone().applyMatrix4(bench.matrixWorld);
+    for (const gp of pts){ const d = c.distanceTo(gp) - it.r - (extra||0); if (d < 0 && d < bd){ bd = d; best = it; } }
   }
   return best;
 }
-function nearPiece(gp){
+function nearPiece(pts, extra){
   let best = null, bd = Infinity;
   for (const pc of pieces){
     if (pc.dead || pc.queued) continue;
-    const r = .06 + Math.min(.14, pc.mesh.geometry.boundingSphere.radius*.6);
-    const d = pc.mesh.position.distanceTo(gp);
-    if (d < r && d < bd){ bd = d; best = pc; }
+    const r = .06 + (extra||0) + Math.min(.14, pc.mesh.geometry.boundingSphere.radius*.6);
+    for (const gp of pts){ const d = pc.mesh.position.distanceTo(gp) - r; if (d < 0 && d < bd){ bd = d; best = pc; } }
   }
   return best;
 }
+const reach = h => h.isHand ? .04 : .015;
+// a ring on the bench shows which item each hand would pick up
+const hiRings = [0,1].map(() => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(.085,.1,40), new THREE.MeshBasicMaterial({color:0xe8792f, transparent:true, opacity:.9, toneMapped:false}));
+  m.rotation.x = -Math.PI/2; m.visible = false; bench.add(m); return m;
+});
 function buzz(h, a, ms){
   try{ const ha = h.src && h.src.gamepad && h.src.gamepad.hapticActuators; if (ha && ha[0]) ha[0].pulse(clamp(a,0,1), ms); }catch(e){}
 }
@@ -1494,10 +1515,10 @@ function grab(h, via){
   if (h.isHand && !h.tracked) return;
   initAudio();
   rig.updateMatrixWorld(true);
-  const gp = gripPos(h);
-  const it = nearBench(gp);
+  const pts = grabPoints(h);
+  const it = nearBench(pts, reach(h));
   let pc = null;
-  if (!it) pc = nearPiece(gp);
+  if (!it) pc = nearPiece(pts, reach(h));
   if (pc){
     // pick up something already in the yard (or take it from the other hand)
     if (pc.held) { pc.held.held = null; }
@@ -1604,7 +1625,7 @@ function pollGrab(h){
     for (const i of [1,0]) if (val(i) > .55){ h.btn = i; h.peak = val(i); h.lock = true; grab(h, 'pad'); break; }
   } else {
     const x = val(h.btn); h.peak = Math.max(h.peak, x);
-    if (x < .45 || x < h.peak - .3) release(h);
+    if (x < .35 || x < h.peak - .45) release(h);
   }
 }
 function pollButtons(h){
@@ -1627,11 +1648,18 @@ function updateVR(now){
     if (h.isHand){
       updateHand(h);
       if (!h.tracked){
-        // fast throws can outrun hand tracking: if it drops out mid-swing, let go with the speed seen just before
-        if (h.held && ++h.lost >= 2){ h.closed = false; release(h); }
+        if (h.held){
+          // mid-swing, tracking often can't keep up: if the hand was moving fast, that was the throw
+          const hs = h.hist, n = hs.length;
+          const sp = n >= 3 ? hs[n-1].p.distanceTo(hs[n-3].p) / Math.max(.008, (hs[n-1].t-hs[n-3].t)/1000) : 0;
+          const gone = now - (h.lostSince || (h.lostSince = now));
+          // otherwise it's a fist hiding the fingers: keep holding, and only drop it if the hand stays lost
+          if (sp > 1.8 || gone > 1500){ h.closed = false; h.lostSince = 0; release(h); }
+        }
+        hiRings[h.i].visible = false;
         continue;
       }
-      h.lost = 0;
+      h.lostSince = 0;
       if (h.tip) pokers.push({p:h.tip, h});
     } else {
       h.vis.g.visible = false;
@@ -1639,8 +1667,13 @@ function updateVR(now){
       pollGrab(h);
       pokers.push({p:gripPos(h), h});
     }
-    if (h.held) followHand(h, now);
-    else { const it = nearBench(gripPos(h)); if (it) it.mesh.scale.setScalar(1.08); }
+    const ring = hiRings[h.i];
+    if (h.held){ followHand(h, now); ring.visible = false; }
+    else {
+      const it = nearBench(grabPoints(h), reach(h));
+      ring.visible = !!it;
+      if (it){ it.mesh.scale.setScalar(1.06); ring.position.set(it.center.x, BENCH.top+.002, it.center.z); }
+    }
   }
   pokeButtons(pokers);
   drawPanel(now);
