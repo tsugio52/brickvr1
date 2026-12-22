@@ -778,7 +778,7 @@ function makePiece(kind, parts, gen, shrink, intact){
   body.linearDamping = soil ? .05 : .01; body.angularDamping = soil ? .2 : .06;
   body.sleepSpeedLimit = .12; body.sleepTimeLimit = .5;
   const mesh = new THREE.Mesh(partsGeometry(parts, K.tile), MATS[K.mat]);
-  mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.castShadow = !(gen > 0 && vol < 3e-5); mesh.receiveShadow = true;   // tiny chips cast no shadow
   scene.add(mesh);
   const pc = {kind, parts, gen, body, mesh, vol, soil, born:sim, dead:false, isFrag:gen>0, held:null};
   body.addEventListener('collide', e => onCollide(pc, e));
@@ -1432,10 +1432,14 @@ function updateHand(h){
   h.hmat.multiplyMatrices(rig.matrixWorld, h.hloc);
   h.tip = rig.localToWorld(P('index-finger-tip').clone());
   // grab when the fingers close (or a firm pinch); let go when the hand opens
-  const closedNow = curl < .88 || pinch < .02;
-  const openNow = curl > 1.08 && pinch > .04;
-  if (!h.closed && closedNow){ h.closed = true; grab(h, 'hand'); }
-  else if (h.closed && openNow){ h.closed = false; release(h, 'hand'); }
+  if (!h.closed && (curl < .88 || pinch < .02)){
+    h.closed = true; h.byPinch = !(curl < .88); h.minCurl = curl; grab(h, 'hand');
+  } else if (h.closed){
+    // let go as soon as the fingers start to open, not only when the hand is wide open
+    h.minCurl = Math.min(h.minCurl, curl);
+    const opened = h.byPinch ? pinch > .035 : (curl > .98 || curl - h.minCurl > .2);
+    if (opened){ h.closed = false; release(h, 'hand'); }
+  }
 }
 function gripMatrix(h){ return h.isHand ? h.hmat : h.grip.matrixWorld; }
 
@@ -1459,11 +1463,7 @@ const ctrls = [0,1].map(i => {
   h.vis = handVisual(); rig.add(h.vis.g);
   ray.addEventListener('connected', e => { h.src = e.data; h.isHand = !!e.data.hand; model.visible = !h.isHand; h.closed = false; h.lost = 0; });
   ray.addEventListener('disconnected', () => { release(h); h.src = null; h.isHand = false; h.vis.g.visible = false; });
-  // bare hands are read from the finger joints instead (see updateHand), so their select events are ignored
-  ray.addEventListener('squeezestart', () => { if (!h.isHand) grab(h, 'squeeze'); });
-  ray.addEventListener('squeezeend',   () => { if (!h.isHand) release(h, 'squeeze'); });
-  ray.addEventListener('selectstart',  () => { if (!h.isHand) grab(h, 'select'); });
-  ray.addEventListener('selectend',    () => { if (!h.isHand) release(h, 'select'); });
+  // grip and trigger are read as analog values every frame (pollGrab); bare hands from the finger joints (updateHand)
   return h;
 });
 const _p = V3(), _q = new THREE.Quaternion(), _s = V3(), _m = new THREE.Matrix4();
@@ -1527,20 +1527,37 @@ function grab(h, via){
 function followHand(h, now){
   _m.multiplyMatrices(gripMatrix(h), h.off); _m.decompose(_p, _q, _s);
   const mesh = h.held.mesh; mesh.position.copy(_p); mesh.quaternion.copy(_q);
-  h.hist.push({t:now, p:_p.clone(), q:_q.clone()});
-  if (h.hist.length > 20) h.hist.shift();
+  let v = null, w = null;
+  if (!h.isHand && h.grip.hasLinearVelocity){
+    // the headset measures controller velocity itself; it is far steadier than differencing positions
+    w = h.grip.hasAngularVelocity ? h.grip.angularVelocity.clone() : V3();
+    const gp = V3().setFromMatrixPosition(h.grip.matrixWorld);
+    v = h.grip.linearVelocity.clone().add(w.clone().cross(_p.clone().sub(gp)));
+  }
+  h.hist.push({t:now, p:_p.clone(), q:_q.clone(), v, w});
+  if (h.hist.length > 24) h.hist.shift();
 }
 // hand speed at release: the fastest moment of the last ~150 ms of the swing,
 // so letting go a frame late (as everyone does in VR) still throws at full speed
 function releaseVel(hs){
   if (hs.length < 3) return {v:V3(), w:V3()};
   const tEnd = hs[hs.length-1].t;
+  const meas = hs.filter(s => s.v && tEnd - s.t <= 130);
+  if (meas.length >= 2){
+    let k = 0; meas.forEach((s,i) => { if (s.v.lengthSq() > meas[k].v.lengthSq()) k = i; });
+    const lo = Math.max(0,k-1), hi = Math.min(meas.length-1,k+1), v = V3(), w = V3();
+    for (let i=lo;i<=hi;i++){ v.add(meas[i].v); w.add(meas[i].w); }
+    v.multiplyScalar(1/(hi-lo+1)); w.multiplyScalar(1/(hi-lo+1));
+    if (w.length() > 45) w.setLength(45);
+    return {v, w};
+  }
   let i0 = hs.length-1; while (i0 > 0 && tEnd - hs[i0-1].t <= 150) i0--;
   const S = hs.slice(Math.max(0, Math.min(i0, hs.length-3)));
   const vs = [];
-  for (let i=1;i<S.length;i++){
-    const dt = Math.max(.004, (S[i].t-S[i-1].t)/1000);
-    vs.push({v:S[i].p.clone().sub(S[i-1].p).multiplyScalar(1/dt), a:S[i-1], b:S[i]});
+  const gap = S.length >= 5 ? 2 : 1;      // across two frames: hand tracking jitters frame to frame
+  for (let i=gap;i<S.length;i++){
+    const dt = Math.max(.004, (S[i].t-S[i-gap].t)/1000);
+    vs.push({v:S[i].p.clone().sub(S[i-gap].p).multiplyScalar(1/dt), a:S[i-gap], b:S[i]});
   }
   let k = 0; vs.forEach((x,i) => { if (x.v.lengthSq() > vs[k].v.lengthSq()) k = i; });
   const lo = Math.max(0,k-1), hi = Math.min(vs.length-1,k+1);
@@ -1578,6 +1595,18 @@ function release(h, via){
   }
   buzz(h, .12, 15);
 }
+// a throw rarely lets the button all the way out: release once the finger eases off
+function pollGrab(h){
+  const gp = h.src && h.src.gamepad; if (!gp) return;
+  const val = i => { const b = gp.buttons[i]; return b ? (b.value || (b.pressed ? 1 : 0)) : 0; };
+  if (!h.held){
+    if (h.lock){ if (val(0) < .3 && val(1) < .3) h.lock = false; return; }
+    for (const i of [1,0]) if (val(i) > .55){ h.btn = i; h.peak = val(i); h.lock = true; grab(h, 'pad'); break; }
+  } else {
+    const x = val(h.btn); h.peak = Math.max(h.peak, x);
+    if (x < .45 || x < h.peak - .3) release(h);
+  }
+}
 function pollButtons(h){
   const gp = h.src && h.src.gamepad; if (!gp) return;
   const pr = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
@@ -1607,6 +1636,7 @@ function updateVR(now){
     } else {
       h.vis.g.visible = false;
       pollButtons(h);
+      pollGrab(h);
       pokers.push({p:gripPos(h), h});
     }
     if (h.held) followHand(h, now);
@@ -1641,7 +1671,7 @@ function onVRStart(){
   vr.on = true;
   bench.visible = panel.visible = true;
   benchBody.collisionFilterGroup = G_WORLD;
-  maxFrags = 240; setShadowSize(1024);
+  maxFrags = 180; setShadowSize(1024); world.solver.iterations = 8;
   if (renderer.xr.setFoveation) renderer.xr.setFoveation(1);
   panelKey = ''; drag = null; charging = false; power = 0;
   document.body.classList.add('in-vr');
@@ -1651,7 +1681,7 @@ function onVREnd(){
   vr.on = false;
   bench.visible = panel.visible = false;
   benchBody.collisionFilterGroup = 0;
-  maxFrags = 360; setShadowSize(2048);
+  maxFrags = 360; setShadowSize(2048); world.solver.iterations = 12;
   placeCamera(); resize();
 }
 $('bVR').onclick = enterVR;
@@ -1679,7 +1709,7 @@ function frame(now){
 
   if (vr.on) updateVR(now);
 
-  world.step(1/120, dt, 8);
+  world.step(1/120, dt, vr.on ? 4 : 8);
   while (breakQueue.length) breakPiece(breakQueue.shift());
 
   for (let i=pieces.length-1;i>=0;i--){
